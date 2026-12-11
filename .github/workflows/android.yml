@@ -25,11 +25,16 @@ jobs:
           gradle-version: '8.9'
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          accept-android-sdk-licenses: true
 
-      - name: Install Android SDK packages
+      - name: Accept Android SDK licenses
+        run: yes | sdkmanager --licenses
+
+      - name: Install Android SDK components
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
-
+      
       - name: Extract Gyropad project
         run: |
           unzip -q GyropadAndroid_Source.zip -d source
