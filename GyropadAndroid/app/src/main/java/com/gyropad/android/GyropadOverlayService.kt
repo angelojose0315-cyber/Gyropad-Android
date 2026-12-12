@@ -30,8 +30,8 @@ class GyropadOverlayService : Service() {
 
     private fun addControl(label: String, width: Int, height: Int, gravity: Int, x: Int, y: Int) {
         val view = TextView(this).apply {
-            text = label; textSize = 14f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
-            background = GradientDrawable().apply {
+            text = label; textSize = 14f; this.gravity = Gravity.CENTER; setTextColor(Color.WHITE)
+            this.background = GradientDrawable().apply {
                 cornerRadius = 24f; setColor(0xaa354252.toInt()); setStroke(2, 0x88ffffff.toInt())
             }
             setOnTouchListener { _, event -> event.actionMasked == MotionEvent.ACTION_DOWN ||
