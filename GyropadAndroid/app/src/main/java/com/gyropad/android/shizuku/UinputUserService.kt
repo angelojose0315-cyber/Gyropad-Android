@@ -1,16 +1,16 @@
 package com.gyropad.android.shizuku
 
+import android.app.Service
 import android.content.Intent
 import android.os.IBinder
-import rikka.shizuku.Shizuku
 import java.io.BufferedWriter
 import java.io.OutputStreamWriter
 
 /**
- * Shizuku launches this class as a UserService. The AIDL Stub is returned
- * from onBind; extending Shizuku.UserService is required for bindUserService().
+ * Shizuku UserService implementation. Shizuku binds this Android Service
+ * in its privileged process; the AIDL binder exposes the uinput bridge.
  */
-class UinputUserService : Shizuku.UserService() {
+class UinputUserService : Service() {
     private var process: Process? = null
     private var stdin: BufferedWriter? = null
 
