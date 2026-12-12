@@ -2,7 +2,7 @@ package com.gyropad.core
 import kotlin.math.hypot
 object StickMath {
  fun normalize(x:Float,y:Float,deadZone:Float=0.12f):Pair<Float,Float> {
-  require(deadZone in 0f until 1f)
+  require(deadZone >= 0f && deadZone < 1f)
   val length=hypot(x,y)
   if(length<=deadZone || length==0f) return 0f to 0f
   val magnitude=((length-deadZone)/(1f-deadZone)).coerceIn(0f,1f)
