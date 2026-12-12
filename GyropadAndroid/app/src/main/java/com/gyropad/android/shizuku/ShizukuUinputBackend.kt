@@ -4,7 +4,9 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import rikka.shizuku.Shizuku
 
 /** Shizuku/uinput transport bootstrap. Device-side uinput CLI/schema still needs verification. */
@@ -12,16 +14,35 @@ class ShizukuUinputBackend(context: Context) {
     companion object { private const val REQUEST_CODE = 7401 }
 
     var onStatus: ((String) -> Unit)? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var bindPending = false
     private var remote: IUinputService? = null
     private var listenerRegistered = false
+    private val bindTimeout = Runnable {
+        if (bindPending && remote == null) {
+            bindPending = false
+            onStatus?.invoke(
+                "Shizuku did not return the gamepad service binder within 15 seconds. " +
+                "Shizuku API ${runCatching { Shizuku.getVersion() }.getOrDefault(-1)}; " +
+                "permission=${runCatching { Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED }.getOrDefault(false)}. " +
+                "Open Shizuku and check its log for a Gyropad UserService startup error."
+            )
+        }
+    }
     private val args = Shizuku.UserServiceArgs(
         ComponentName(context.applicationContext.packageName, UinputUserService::class.java.name)
-    ).daemon(false).processNameSuffix("gyropad-uinput").debuggable(false).version(2)
+    ).daemon(false)
+        .processNameSuffix("gyropad-uinput")
+        .tag("gyropad-uinput-v1")
+        .debuggable(true)
+        .version(3)
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+            bindPending = false
+            mainHandler.removeCallbacks(bindTimeout)
             if (binder == null) {
-                onStatus?.invoke("Shizuku connected, but the gamepad service returned no binder")
+                onStatus?.invoke("Shizuku called onServiceConnected with an empty binder")
                 return
             }
             val svc = IUinputService.Stub.asInterface(binder)
@@ -33,14 +54,16 @@ class ShizukuUinputBackend(context: Context) {
             val started = runCatching { svc.start(registerJson()) }
             onStatus?.invoke(
                 when {
-                    started.isFailure -> "Service started, but uinput launch failed: ${started.exceptionOrNull()?.message ?: "unknown error"}"
-                    started.getOrDefault(false) -> "Shizuku service bound; uinput process started (device registration not yet verified)"
-                    else -> "Shizuku service bound, but uinput process did not start"
+                    started.isFailure -> "Service connected, but uinput launch failed: ${started.exceptionOrNull()?.javaClass?.simpleName}: ${started.exceptionOrNull()?.message ?: "unknown error"}"
+                    started.getOrDefault(false) -> "Shizuku service connected; uinput process started (device registration not yet verified)"
+                    else -> "Shizuku service connected, but uinput process did not start"
                 }
             )
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
+            bindPending = false
+            mainHandler.removeCallbacks(bindTimeout)
             remote = null
             onStatus?.invoke("Shizuku user service disconnected")
         }
@@ -49,7 +72,7 @@ class ShizukuUinputBackend(context: Context) {
     private val permissionListener = Shizuku.OnRequestPermissionResultListener { code, result ->
         if (code == REQUEST_CODE) {
             if (result == PackageManager.PERMISSION_GRANTED) {
-                onStatus?.invoke("Shizuku permission granted; binding gamepad service…")
+                onStatus?.invoke("Shizuku permission granted; requesting gamepad service…")
                 bind()
             } else {
                 onStatus?.invoke("Shizuku permission denied. Open Shizuku and authorize Gyropad.")
@@ -67,10 +90,10 @@ class ShizukuUinputBackend(context: Context) {
                 onStatus?.invoke("Shizuku binder is not reachable. Check that Shizuku says Running.")
                 return
             }
-            onStatus?.invoke("Shizuku detected. Checking Gyropad permission…")
+            onStatus?.invoke("Shizuku detected (API ${Shizuku.getVersion()}). Checking Gyropad permission…")
             when (Shizuku.checkSelfPermission()) {
                 PackageManager.PERMISSION_GRANTED -> {
-                    onStatus?.invoke("Permission already granted; binding gamepad service…")
+                    onStatus?.invoke("Permission granted; requesting gamepad service…")
                     bind()
                 }
                 else -> {
@@ -84,6 +107,8 @@ class ShizukuUinputBackend(context: Context) {
     }
 
     fun stop() {
+        bindPending = false
+        mainHandler.removeCallbacks(bindTimeout)
         if (listenerRegistered) {
             runCatching { Shizuku.removeRequestPermissionResultListener(permissionListener) }
             listenerRegistered = false
@@ -91,13 +116,23 @@ class ShizukuUinputBackend(context: Context) {
         runCatching { remote?.destroy() }
         runCatching { Shizuku.unbindUserService(args, connection, true) }
         remote = null
+        onStatus?.invoke("Shizuku backend stopped")
     }
 
     private fun bind() {
-        onStatus?.invoke("Binding Gyropad gamepad service through Shizuku…")
+        if (bindPending) {
+            onStatus?.invoke("Shizuku gamepad service request is already pending…")
+            return
+        }
+        bindPending = true
+        onStatus?.invoke("Sending gamepad service request to Shizuku…")
+        mainHandler.removeCallbacks(bindTimeout)
+        mainHandler.postDelayed(bindTimeout, 15_000)
         try {
             Shizuku.bindUserService(args, connection)
         } catch (t: Throwable) {
+            bindPending = false
+            mainHandler.removeCallbacks(bindTimeout)
             onStatus?.invoke("Shizuku bind failed: ${t.javaClass.simpleName}: ${t.message ?: "no details"}")
         }
     }
