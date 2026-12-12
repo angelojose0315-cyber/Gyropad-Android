@@ -7,60 +7,99 @@ import android.content.pm.PackageManager
 import android.os.IBinder
 import rikka.shizuku.Shizuku
 
-/** M1 transport bootstrap. The target device must confirm uinput CLI/schema support. */
-class ShizukuUinputBackend(private val context: Context) {
+/** Shizuku/uinput transport bootstrap. Device-side uinput CLI/schema still needs verification. */
+class ShizukuUinputBackend(context: Context) {
     companion object { private const val REQUEST_CODE = 7401 }
 
     var onStatus: ((String) -> Unit)? = null
     private var remote: IUinputService? = null
+    private var listenerRegistered = false
     private val args = Shizuku.UserServiceArgs(
-        ComponentName(context.packageName, UinputUserService::class.java.name)
-    ).daemon(false).processNameSuffix("gyropad-uinput").debuggable(false).version(1)
+        ComponentName(context.applicationContext.packageName, UinputUserService::class.java.name)
+    ).daemon(false).processNameSuffix("gyropad-uinput").debuggable(false).version(2)
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+            if (binder == null) {
+                onStatus?.invoke("Shizuku connected, but the gamepad service returned no binder")
+                return
+            }
             val svc = IUinputService.Stub.asInterface(binder)
+            if (svc == null) {
+                onStatus?.invoke("Shizuku connected, but the gamepad service interface is unavailable")
+                return
+            }
             remote = svc
-            val ok = runCatching { svc.start(registerJson()) }.getOrDefault(false)
-            onStatus?.invoke(if (ok) "uinput process started; registration command sent" else "uinput process failed to start")
+            val started = runCatching { svc.start(registerJson()) }
+            onStatus?.invoke(
+                when {
+                    started.isFailure -> "Service started, but uinput launch failed: ${started.exceptionOrNull()?.message ?: "unknown error"}"
+                    started.getOrDefault(false) -> "Shizuku service bound; uinput process started (device registration not yet verified)"
+                    else -> "Shizuku service bound, but uinput process did not start"
+                }
+            )
         }
+
         override fun onServiceDisconnected(name: ComponentName?) {
             remote = null
-            onStatus?.invoke("Shizuku service disconnected")
+            onStatus?.invoke("Shizuku user service disconnected")
         }
     }
 
     private val permissionListener = Shizuku.OnRequestPermissionResultListener { code, result ->
         if (code == REQUEST_CODE) {
-            if (result == PackageManager.PERMISSION_GRANTED) bind()
-            else onStatus?.invoke("Shizuku permission denied")
+            if (result == PackageManager.PERMISSION_GRANTED) {
+                onStatus?.invoke("Shizuku permission granted; binding gamepad service…")
+                bind()
+            } else {
+                onStatus?.invoke("Shizuku permission denied. Open Shizuku and authorize Gyropad.")
+            }
         }
     }
 
     fun connect() {
-        Shizuku.addRequestPermissionResultListener(permissionListener)
-        if (!Shizuku.pingBinder()) {
-            onStatus?.invoke("Shizuku is not running")
-            return
-        }
-        if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) bind()
-        else {
-            onStatus?.invoke("Requesting Shizuku permission")
-            Shizuku.requestPermission(REQUEST_CODE)
+        try {
+            if (!listenerRegistered) {
+                Shizuku.addRequestPermissionResultListener(permissionListener)
+                listenerRegistered = true
+            }
+            if (!Shizuku.pingBinder()) {
+                onStatus?.invoke("Shizuku binder is not reachable. Check that Shizuku says Running.")
+                return
+            }
+            onStatus?.invoke("Shizuku detected. Checking Gyropad permission…")
+            when (Shizuku.checkSelfPermission()) {
+                PackageManager.PERMISSION_GRANTED -> {
+                    onStatus?.invoke("Permission already granted; binding gamepad service…")
+                    bind()
+                }
+                else -> {
+                    onStatus?.invoke("Requesting Shizuku authorization. Approve the prompt if it appears…")
+                    Shizuku.requestPermission(REQUEST_CODE)
+                }
+            }
+        } catch (t: Throwable) {
+            onStatus?.invoke("Shizuku connection error: ${t.javaClass.simpleName}: ${t.message ?: "no details"}")
         }
     }
 
     fun stop() {
-        Shizuku.removeRequestPermissionResultListener(permissionListener)
+        if (listenerRegistered) {
+            runCatching { Shizuku.removeRequestPermissionResultListener(permissionListener) }
+            listenerRegistered = false
+        }
         runCatching { remote?.destroy() }
         runCatching { Shizuku.unbindUserService(args, connection, true) }
         remote = null
     }
 
     private fun bind() {
-        onStatus?.invoke("Connecting to Shizuku shell service")
-        runCatching { Shizuku.bindUserService(args, connection) }
-            .onFailure { onStatus?.invoke("Shizuku bind failed: " + it.message) }
+        onStatus?.invoke("Binding Gyropad gamepad service through Shizuku…")
+        try {
+            Shizuku.bindUserService(args, connection)
+        } catch (t: Throwable) {
+            onStatus?.invoke("Shizuku bind failed: ${t.javaClass.simpleName}: ${t.message ?: "no details"}")
+        }
     }
 
     private fun registerJson() =
