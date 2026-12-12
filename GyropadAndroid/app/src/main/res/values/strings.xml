@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Gyropad Android</string>
+    <string name="accessibility_description">Gyropad compatibility service; not used for controller input.</string>
+</resources>
