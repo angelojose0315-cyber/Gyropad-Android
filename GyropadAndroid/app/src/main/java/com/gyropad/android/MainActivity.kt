@@ -47,10 +47,6 @@ class MainActivity : Activity() {
         setContentView(root)
     }
 
-    override fun onDestroy() {
-        backend.stop()
-        super.onDestroy()
-    }
 
     private fun actionButton(label: String, action: () -> Unit) = Button(this).apply {
         text = label; isAllCaps = false; setOnClickListener { action() }
