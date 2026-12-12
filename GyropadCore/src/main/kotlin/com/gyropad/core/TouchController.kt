@@ -30,7 +30,7 @@ class TouchController(private val sink:GamepadEventSink,
  @Synchronized fun releaseAll() { aimPointer=null; state=state.released(); sink.publish(state) }
  @Synchronized fun configure(deadZone:Float=this.deadZone,sensitivity:Float=this.sensitivity,
   rangePixels:Float=this.rangePixels) {
-  require(deadZone in 0f until 1f && sensitivity>0f && rangePixels>0f)
+  require(deadZone >= 0f && deadZone < 1f && sensitivity>0f && rangePixels>0f)
   this.deadZone=deadZone; this.sensitivity=sensitivity; this.rangePixels=rangePixels
  }
 }
