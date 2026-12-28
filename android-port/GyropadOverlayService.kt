@@ -15,6 +15,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.ArrayAdapter
+import android.widget.CheckBox
 import android.widget.EditText
 import org.json.JSONObject
 import android.widget.FrameLayout
@@ -178,6 +179,7 @@ class GyropadOverlayService : Service() {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 dragKey = view.tag as? String
+                if (dragKey != null && prefs.getStringSet("locked_controls", emptySet())?.contains(dragKey) == true) return true
                 dragPointer = event.getPointerId(event.actionIndex)
                 dragStartX = event.rawX
                 dragStartY = event.rawY
@@ -190,10 +192,15 @@ class GyropadOverlayService : Service() {
                 if (event.getPointerId(event.actionIndex.coerceAtMost(event.pointerCount - 1)) == dragPointer ||
                     (0 until event.pointerCount).any { event.getPointerId(it) == dragPointer }) {
                     val index = (0 until event.pointerCount).firstOrNull { event.getPointerId(it) == dragPointer } ?: return true
-                    lp.x = (dragOriginX + event.rawX - dragStartX).roundToInt()
-                        .coerceIn(0, max(0, screenWidth() - lp.width))
-                    lp.y = (dragOriginY + event.rawY - dragStartY).roundToInt()
-                        .coerceIn(0, max(0, screenHeight() - lp.height))
+                    val grid = dp(8).coerceAtLeast(1)
+                    var nextX = (dragOriginX + event.rawX - dragStartX).roundToInt()
+                    var nextY = (dragOriginY + event.rawY - dragStartY).roundToInt()
+                    if (prefs.getBoolean("snap_to_grid", false)) {
+                        nextX = ((nextX + grid / 2) / grid) * grid
+                        nextY = ((nextY + grid / 2) / grid) * grid
+                    }
+                    lp.x = nextX.coerceIn(0, max(0, screenWidth() - lp.width))
+                    lp.y = nextY.coerceIn(0, max(0, screenHeight() - lp.height))
                     wm.updateViewLayout(view, lp)
                 }
                 return true
@@ -607,6 +614,23 @@ class GyropadOverlayService : Service() {
         panel.addView(opacityLabel)
         val opacity = SeekBar(this).apply { max = 100 }
         panel.addView(opacity)
+        val snapGrid = CheckBox(this).apply {
+            text = "Snap moved controls to 8 dp grid"
+            setTextColor(Color.WHITE)
+            isChecked = prefs.getBoolean("snap_to_grid", false)
+            setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("snap_to_grid", checked).apply() }
+        }
+        panel.addView(snapGrid)
+        val lockSelected = CheckBox(this).apply {
+            text = "Lock selected control"
+            setTextColor(Color.WHITE)
+        }
+        panel.addView(lockSelected)
+        lockSelected.setOnCheckedChangeListener { _, checked ->
+            val locked = prefs.getStringSet("locked_controls", emptySet())?.toMutableSet() ?: mutableSetOf()
+            if (checked) locked.add(selectedKey) else locked.remove(selectedKey)
+            prefs.edit().putStringSet("locked_controls", locked).apply()
+        }
         fun refresh() {
             selectedKey = keys[spinner.selectedItemPosition]
             val lp = controls.getValue(selectedKey).layoutParams as WindowManager.LayoutParams
@@ -615,6 +639,7 @@ class GyropadOverlayService : Service() {
             xPosition.progress = ((lp.x.toFloat() / max(1, screenWidth() - lp.width)) * 1000).roundToInt().coerceIn(0, 1000)
             yPosition.progress = ((lp.y.toFloat() / max(1, screenHeight() - lp.height)) * 1000).roundToInt().coerceIn(0, 1000)
             opacity.progress = (prefs.getFloat("${selectedKey}_opacity", .30f) * 100).roundToInt()
+            lockSelected.isChecked = prefs.getStringSet("locked_controls", emptySet())?.contains(selectedKey) == true
         }
         fullScreenPad.setOnClickListener {
             selectedKey = "AIM"
