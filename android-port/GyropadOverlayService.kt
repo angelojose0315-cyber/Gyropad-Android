@@ -477,7 +477,10 @@ class GyropadOverlayService : Service() {
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = event.rawX - bubbleDownX; val dy = event.rawY - bubbleDownY
-                    if (kotlin.math.abs(dx) > dp(7) || kotlin.math.abs(dy) > dp(7)) {
+                    // A finger naturally drifts while held. Use a generous touch slop so
+                    // tiny hand movement does not cancel the customization long-press.
+                    if (!longPressTriggered &&
+                        (kotlin.math.abs(dx) > dp(18) || kotlin.math.abs(dy) > dp(18))) {
                         bubbleMoved = true
                         inputHandler.removeCallbacks(longPress)
                         val lp = v.layoutParams as WindowManager.LayoutParams
