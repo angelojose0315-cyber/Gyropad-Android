@@ -7,6 +7,8 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.IBinder
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.view.MotionEvent
@@ -38,6 +40,9 @@ class GyropadOverlayService : Service() {
     private var aimLastX = 0f
     private var aimLastY = 0f
     private var aimPointer = -1
+    private var aimLastTime = 0L
+    private val inputHandler = Handler(Looper.getMainLooper())
+    private val aimRecenter = Runnable { if (aimPointer >= 0) GamepadBridge.setRight(0f, 0f) }
     private var stickPointer = -1
     private var stickCenterX = 0f
     private var stickCenterY = 0f
@@ -180,23 +185,46 @@ class GyropadOverlayService : Service() {
                 when (e.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         aimPointer = e.getPointerId(e.actionIndex)
-                        aimLastX = e.rawX; aimLastY = e.rawY
+                        aimLastX = e.getX(e.actionIndex) + (view.layoutParams as WindowManager.LayoutParams).x
+                        aimLastY = e.getY(e.actionIndex) + (view.layoutParams as WindowManager.LayoutParams).y
+                        aimLastTime = e.eventTime
+                        inputHandler.removeCallbacks(aimRecenter)
+                        GamepadBridge.setRight(0f, 0f)
                         view.alpha = .22f
                     }
                     MotionEvent.ACTION_MOVE -> {
                         val i = (0 until e.pointerCount).firstOrNull { e.getPointerId(it) == aimPointer }
                         if (i != null) {
-                            val x = e.getX(i) + (view.layoutParams as WindowManager.LayoutParams).x
-                            val y = e.getY(i) + (view.layoutParams as WindowManager.LayoutParams).y
-                            val dx = x - aimLastX; val dy = y - aimLastY
-                            if (kotlin.math.abs(dx) + kotlin.math.abs(dy) > dp(1)) {
-                                GyropadAccessibilityService.instance?.swipe(aimLastX, aimLastY, x, y, 65)
-                                aimLastX = x; aimLastY = y
+                            val lp = view.layoutParams as WindowManager.LayoutParams
+                            val x = e.getX(i) + lp.x
+                            val y = e.getY(i) + lp.y
+                            val dx = x - aimLastX
+                            val dy = y - aimLastY
+                            val elapsed = (e.eventTime - aimLastTime).coerceAtLeast(1L).toFloat()
+                            if (kotlin.math.abs(dx) + kotlin.math.abs(dy) >= .25f) {
+                                val sx = prefs.getFloat("aim_sensitivity_x", 1.0f)
+                                val sy = prefs.getFloat("aim_sensitivity_y", 1.0f)
+                                val curve = prefs.getFloat("aim_precision_curve", .98f)
+                                val flick = prefs.getFloat("aim_flick_strength", 2.0f)
+                                val threshold = prefs.getFloat("aim_flick_threshold", .14f)
+                                GamepadBridge.setRight(
+                                    aimAxis(dx, elapsed, sx, curve, flick, threshold),
+                                    aimAxis(dy, elapsed, sy, curve, flick, threshold)
+                                )
+                                aimLastX = x; aimLastY = y; aimLastTime = e.eventTime
                             }
+                            inputHandler.removeCallbacks(aimRecenter)
+                            inputHandler.postDelayed(aimRecenter, 55L)
                         }
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_UP -> {
-                        aimPointer = -1; view.alpha = prefs.getFloat("AIM_opacity", .30f)
+                        if (e.actionMasked != MotionEvent.ACTION_POINTER_UP ||
+                            e.getPointerId(e.actionIndex) == aimPointer) {
+                            inputHandler.removeCallbacks(aimRecenter)
+                            GamepadBridge.setRight(0f, 0f)
+                            aimPointer = -1
+                        }
+                        view.alpha = prefs.getFloat("AIM_opacity", .30f)
                     }
                 }
                 return true
@@ -216,23 +244,35 @@ class GyropadOverlayService : Service() {
                         if (i != null) moveStickKnob(e.getX(i), e.getY(i), view)
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_UP -> {
-                        stickPointer = -1
-                        stickKnob?.translationX = 0f; stickKnob?.translationY = 0f
+                        if (e.actionMasked != MotionEvent.ACTION_POINTER_UP ||
+                            e.getPointerId(e.actionIndex) == stickPointer) {
+                            stickPointer = -1
+                            stickKnob?.translationX = 0f; stickKnob?.translationY = 0f
+                            GamepadBridge.setLeft(0f, 0f)
+                        }
                         view.alpha = prefs.getFloat("LEFT_STICK_opacity", .30f)
                     }
                 }
                 return true
             }
             else -> {
+                val bit = buttonBit(key)
                 when (e.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> { view.alpha = .65f; return true }
-                    MotionEvent.ACTION_UP -> {
-                        view.alpha = prefs.getFloat("${key}_opacity", .30f)
-                        val loc = IntArray(2); view.getLocationOnScreen(loc)
-                        GyropadAccessibilityService.instance?.tap(loc[0] + view.width / 2f, loc[1] + view.height / 2f)
+                    MotionEvent.ACTION_DOWN -> {
+                        view.alpha = .65f
+                        GamepadBridge.setButton(bit, true)
                         return true
                     }
-                    MotionEvent.ACTION_CANCEL -> { view.alpha = prefs.getFloat("${key}_opacity", .30f); return true }
+                    MotionEvent.ACTION_UP -> {
+                        GamepadBridge.setButton(bit, false)
+                        view.alpha = prefs.getFloat("${key}_opacity", .30f)
+                        return true
+                    }
+                    MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_UP -> {
+                        GamepadBridge.setButton(bit, false)
+                        view.alpha = prefs.getFloat("${key}_opacity", .30f)
+                        return true
+                    }
                 }
             }
         }
@@ -247,10 +287,36 @@ class GyropadOverlayService : Service() {
         val scale = min(1f, radius / length)
         stickKnob?.translationX = dx * scale
         stickKnob?.translationY = dy * scale
-        GyropadAccessibilityService.instance?.swipe(
-            stickCenterX, stickCenterY,
-            stickCenterX + dx * scale, stickCenterY + dy * scale, 70
-        )
+        val nx = (dx * scale / radius).coerceIn(-1f, 1f)
+        val ny = (dy * scale / radius).coerceIn(-1f, 1f)
+        val magnitude = kotlin.math.sqrt(nx * nx + ny * ny)
+        val deadZone = .12f
+        val outputScale = if (magnitude <= deadZone) 0f else ((magnitude - deadZone) / (1f - deadZone)) / magnitude
+        GamepadBridge.setLeft(nx * outputScale, ny * outputScale)
+    }
+
+    private fun buttonBit(key: String): Int = when (key) {
+        "A" -> GamepadBridge.A; "B" -> GamepadBridge.B
+        "X" -> GamepadBridge.X; "Y" -> GamepadBridge.Y
+        "LB" -> GamepadBridge.LB; "RB" -> GamepadBridge.RB
+        "LT" -> GamepadBridge.LT; "RT" -> GamepadBridge.RT
+        "SELECT" -> GamepadBridge.SELECT; "START" -> GamepadBridge.START
+        "L3" -> GamepadBridge.L3; "R3" -> GamepadBridge.R3
+        "UP" -> GamepadBridge.UP; "DOWN" -> GamepadBridge.DOWN
+        "LEFT" -> GamepadBridge.LEFT; "RIGHT" -> GamepadBridge.RIGHT
+        else -> 0
+    }
+
+    private fun aimAxis(delta: Float, elapsedMs: Float, sensitivity: Float,
+                        curve: Float, flickStrength: Float, threshold: Float): Float {
+        val sample = elapsedMs.coerceIn(4f, 50f)
+        val raw = delta * (16.67f / sample) * sensitivity / 50f
+        val magnitude = kotlin.math.abs(raw)
+        if (magnitude < .0018f) return 0f
+        val precise = kotlin.math.pow(magnitude.coerceIn(0f, 1f), curve.coerceIn(.80f, 1.60f))
+        val boostAmount = ((magnitude - threshold.coerceIn(.05f, .50f)) / .46f).coerceIn(0f, 1f)
+        val boost = 1f + (flickStrength.coerceIn(1f, 3.5f) - 1f) * boostAmount
+        return kotlin.math.sign(raw) * (precise * boost).coerceIn(0f, 1f)
     }
 
     private fun buildOverlay() {
@@ -454,6 +520,8 @@ class GyropadOverlayService : Service() {
 
 
     override fun onDestroy() {
+        inputHandler.removeCallbacks(aimRecenter)
+        GamepadBridge.publishNeutral()
         views.forEach { try { wm.removeView(it) } catch (_: Exception) {} }
         views.clear(); controls.clear(); editSaveChip = null
         super.onDestroy()
