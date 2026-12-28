@@ -2,13 +2,16 @@ package com.gyropad.android
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
-import android.widget.Button
+import android.view.View
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -16,86 +19,170 @@ import com.iadb.Iadb
 
 class MainActivity : Activity() {
     private lateinit var statusText: TextView
-    private val statusHandler=Handler(Looper.getMainLooper())
-    private val statusRefresh=object:Runnable {
+    private val statusHandler = Handler(Looper.getMainLooper())
+    private val statusRefresh = object : Runnable {
         override fun run() {
-            if(!isFinishing) { refreshStatus();statusHandler.postDelayed(this,1500L) }
+            if (!isFinishing) {
+                refreshStatus()
+                statusHandler.postDelayed(this, 1500L)
+            }
         }
     }
 
-    override fun onCreate(savedInstanceState:Bundle?) {
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun surface(radius: Int, color: Int, stroke: Int = 0x22ffffff): GradientDrawable =
+        GradientDrawable().apply {
+            cornerRadius = dp(radius).toFloat()
+            setColor(color)
+            setStroke(dp(1), stroke)
+        }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val content=LinearLayout(this).apply {
-            orientation=LinearLayout.VERTICAL
-            setPadding(24,28,24,24)
-            gravity=Gravity.CENTER_HORIZONTAL
+        window.statusBarColor = 0xff0b1018.toInt()
+        window.navigationBarColor = 0xff0b1018.toInt()
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(26), dp(22), dp(22))
+            setBackgroundColor(0xff0b1018.toInt())
         }
-        content.addView(TextView(this).apply {
-            text="GAMEPAD";textSize=26f;setTextColor(0xff20242b.toInt())
-        })
-        content.addView(TextView(this).apply {
-            text="Touch-only virtual Xbox controller for GeForce NOW"
-            textSize=15f;setPadding(0,12,0,12)
-        })
-        statusText=TextView(this).apply {
-            text="Connect to iAdb to start the virtual controller"
-            textSize=14f;setPadding(0,8,0,14)
+        val scroll = ScrollView(this).apply { isFillViewport = true }
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val brand = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(8), 0, dp(22))
         }
-        content.addView(statusText)
-        content.addView(TextView(this).apply {
-            text="iADB CONNECTION";textSize=17f;setPadding(0,12,0,4)
+        val mark = TextView(this).apply {
+            text = "G"
+            textSize = 25f
+            gravity = Gravity.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(0xffe8f4ff.toInt())
+            background = surface(16, 0xff1b2b3c.toInt(), 0x667edbff)
+        }
+        brand.addView(mark, LinearLayout.LayoutParams(dp(52), dp(52)))
+        val brandText = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), 0, 0, 0)
+        }
+        brandText.addView(TextView(this).apply {
+            text = "GYROPAD"
+            textSize = 22f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(0xfff4f7fb.toInt())
+            letterSpacing = .12f
         })
-        content.addView(TextView(this).apply {
-            text="1. Install and open iAdb.\n2. Enable Android Wireless debugging and start the iAdb service.\n3. Return here and tap Connect to iAdb.\n4. Approve Gyropad's shell permission request."
-            textSize=13f
+        brandText.addView(TextView(this).apply {
+            text = "TOUCH CONTROLLER  /  GEFORCE NOW"
+            textSize = 10f
+            setTextColor(0xff8c9aaa.toInt())
+            letterSpacing = .08f
         })
-        content.addView(actionButton("Open iAdb") {
-            val launch=packageManager.getLaunchIntentForPackage("com.iadb.helper")
-            if(launch!=null) startActivity(launch)
-            else statusText.text="iAdb is not installed. Install it from Google Play first."
+        brand.addView(brandText)
+        content.addView(brand)
+        content.addView(sectionLabel("CONNECTION"))
+        val statusCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = surface(18, 0xff141d28.toInt())
+        }
+        statusText = TextView(this).apply {
+            text = "Checking iAdb…"
+            textSize = 13f
+            setTextColor(0xffb9c7d6.toInt())
+        }
+        statusCard.addView(statusText)
+        content.addView(statusCard, matchWrap())
+        content.addView(actionButton("OPEN iAdb", "Launch the wireless debugging helper") {
+            val launch = packageManager.getLaunchIntentForPackage("com.iadb.helper")
+            if (launch != null) startActivity(launch)
+            else statusText.text = "iAdb is not installed. Install it and start its service."
         })
-        content.addView(actionButton("Connect / reconnect iAdb controller") {
-            statusText.text="Connecting to iAdb…"
+        content.addView(actionButton("CONNECT CONTROLLER", "Reconnect the virtual Xbox controller") {
+            statusText.text = "Connecting to iAdb…"
             GamepadBridge.connect(this)
             refreshStatus()
         })
-        content.addView(TextView(this).apply {
-            text="TOUCH CONTROLS";textSize=17f;setPadding(0,18,0,4)
+        content.addView(sectionLabel("ON-SCREEN CONTROLS"))
+        content.addView(actionButton("ALLOW OVERLAY PERMISSION", "Required to show controls over GeForce NOW") {
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
         })
-        content.addView(actionButton("Allow display over other apps") {
-            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:$packageName")))
+        content.addView(actionButton("START TOUCH CONTROLS", "Show your customizable controller layout", true) {
+            if (Settings.canDrawOverlays(this)) startService(Intent(this, GyropadOverlayService::class.java))
+            else statusText.text = "Allow display-over-other-apps permission first."
         })
-        content.addView(actionButton("Start touch controls") {
-            if(Settings.canDrawOverlays(this)) startService(Intent(this,GyropadOverlayService::class.java))
-            else statusText.text="Allow display-over-other-apps permission first."
+        content.addView(actionButton("STOP CONTROLS", "Hide the overlay and release all inputs") {
+            stopService(Intent(this, GyropadOverlayService::class.java))
+            GamepadBridge.publishNeutral()
         })
-        content.addView(actionButton("Stop controls and disconnect") {
-            stopService(Intent(this,GyropadOverlayService::class.java))
-            GamepadBridge.unbind()
-            refreshStatus()
-        })
-        setContentView(ScrollView(this).apply { isFillViewport=true;addView(content) })
+        val note = TextView(this).apply {
+            text = "TIP  ·  Long-press the floating gamepad bubble to open customization. Choose MOVE CONTROLS, then drag any control directly on screen and save."
+            textSize = 11f
+            setTextColor(0xff8190a1.toInt())
+            setPadding(dp(4), dp(20), dp(4), dp(8))
+        }
+        content.addView(note)
+        scroll.addView(content)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        setContentView(root)
     }
+
+    private fun matchWrap() = LinearLayout.LayoutParams(-1, -2)
+
+    private fun sectionLabel(label: String) = TextView(this).apply {
+        text = label
+        textSize = 10f
+        typeface = Typeface.DEFAULT_BOLD
+        letterSpacing = .14f
+        setTextColor(0xff7c9ab5.toInt())
+        setPadding(dp(2), dp(22), 0, dp(9))
+    }
+
+    private fun actionButton(title: String, subtitle: String, primary: Boolean = false, action: () -> Unit) =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(15), dp(13), dp(15), dp(13))
+            background = surface(15,
+                if (primary) 0xff17364a.toInt() else 0xff141d28.toInt(),
+                if (primary) 0x667edbff else 0x22ffffff)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { action() }
+            addView(TextView(this@MainActivity).apply {
+                text = title
+                textSize = 13f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(if (primary) 0xffdff5ff.toInt() else 0xffe6edf5.toInt())
+                letterSpacing = .04f
+            })
+            addView(TextView(this@MainActivity).apply {
+                text = subtitle
+                textSize = 10f
+                setTextColor(0xff8999aa.toInt())
+                setPadding(0, dp(3), 0, 0)
+            })
+        }.also { it.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) } }
 
     override fun onResume() {
         super.onResume()
         statusHandler.removeCallbacks(statusRefresh)
         statusHandler.post(statusRefresh)
     }
+
     override fun onPause() {
         statusHandler.removeCallbacks(statusRefresh)
         super.onPause()
     }
+
     override fun onDestroy() {
         statusHandler.removeCallbacks(statusRefresh)
         super.onDestroy()
     }
+
     private fun refreshStatus() {
-        val server=try { if(Iadb.pingBinder()) "running" else "not running" }
-            catch(_:Throwable) { "unavailable" }
-        statusText.text="iAdb: $server\nController: ${GamepadBridge.status}"
-    }
-    private fun actionButton(label:String,action:()->Unit)=Button(this).apply {
-        text=label;isAllCaps=false;setOnClickListener { action() }
+        val server = try { if (Iadb.pingBinder()) "running" else "not running" }
+            catch (_: Throwable) { "unavailable" }
+        statusText.text = "iAdb service: $server\nVirtual controller: ${GamepadBridge.status}"
     }
 }
