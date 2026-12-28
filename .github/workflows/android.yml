@@ -73,6 +73,15 @@ jobs:
         working-directory: source/GyropadAndroid
         run: gradle --no-daemon assembleDebug
 
+      - name: Package Wireless ADB native helper
+        run: |
+          HELPER=$(find source/GyropadAndroid/app/.cxx -type f -path "*/arm64-v8a/gamepad_uinputd" -print -quit)
+          test -n "$HELPER"
+          mkdir -p source/GyropadAndroid/app/src/main/assets
+          cp "$HELPER" source/GyropadAndroid/app/src/main/assets/gamepad_uinputd
+          chmod 755 source/GyropadAndroid/app/src/main/assets/gamepad_uinputd
+          gradle --no-daemon assembleDebug
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
