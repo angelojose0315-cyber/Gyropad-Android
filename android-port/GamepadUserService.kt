@@ -12,6 +12,7 @@ import androidx.annotation.Keep
 class GamepadUserService : IGamepadService.Stub {
     @Volatile private var created = false
     @Volatile private var deviceFd = -1
+    @Volatile private var lastError = "none"
 
     constructor() : super() {
         Log.i(TAG, "GamepadUserService created without Context")
@@ -32,7 +33,8 @@ class GamepadUserService : IGamepadService.Stub {
         return try {
             deviceFd = nativeCreate()
             created = deviceFd >= 0
-            Log.i(TAG, "uinput virtual Xbox device created fd=$deviceFd")
+            lastError = if (created) "none" else "nativeCreate errno=${-deviceFd}"
+            Log.i(TAG, "uinput create result fd=$deviceFd error=$lastError")
             created
         } catch (t: Throwable) {
             Log.e(TAG, "Unable to create uinput device", t)
@@ -65,7 +67,7 @@ class GamepadUserService : IGamepadService.Stub {
 
     override fun status(): String =
         "uid=" + android.system.Os.getuid() + ", pid=" + android.system.Os.getpid() +
-            ", uinput=" + if (created) "connected" else "disconnected"
+            ", uinput=" + if (created) "connected" else "disconnected" + ", error=" + lastError
 
     override fun destroy() {
         stopDevice()
