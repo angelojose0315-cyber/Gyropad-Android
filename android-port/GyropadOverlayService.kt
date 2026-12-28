@@ -506,7 +506,7 @@ class GyropadOverlayService : Service() {
             text = "🎮"; textSize = 22f; gravity = Gravity.CENTER
             setTextColor(Color.WHITE); background = glass(50f, 0x99404b5a.toInt())
             elevation = dp(12).toFloat()
-            contentDescription = "Touchpad floating gamepad. Tap to show or hide controls; hold to customize; drag to move; hover for highlight."
+            contentDescription = "Touchpad floating gamepad. Tap or hold to open layout editor; drag to move."
         }
         val b = WindowManager.LayoutParams(dp(54), dp(54),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -517,7 +517,6 @@ class GyropadOverlayService : Service() {
         var bubbleDownX = 0f; var bubbleDownY = 0f
         var bubbleOriginX = b.x; var bubbleOriginY = b.y
         var bubbleMoved = false; var longPressTriggered = false
-        var lastBubbleTapTime = 0L
         val longPress = Runnable {
             if (!bubbleMoved && !longPressTriggered && editorView == null) {
                 longPressTriggered = true
@@ -557,16 +556,9 @@ class GyropadOverlayService : Service() {
                     inputHandler.removeCallbacks(longPress)
                     v.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(120).start()
                     if (event.actionMasked == MotionEvent.ACTION_UP && !bubbleMoved && !longPressTriggered) {
-                        val tapTime = event.eventTime
-                        if (lastBubbleTapTime > 0L && tapTime - lastBubbleTapTime in 1L..360L) {
-                            lastBubbleTapTime = 0L
-                            try { showLayoutEditor() } catch (error: RuntimeException) {
-                                android.util.Log.e("TouchpadOverlay", "Unable to open customization panel from double-tap", error)
-                                editorView = null
-                            }
-                        } else {
-                            lastBubbleTapTime = tapTime
-                            toggleControls()
+                        try { showLayoutEditor() } catch (error: RuntimeException) {
+                            android.util.Log.e("TouchpadOverlay", "Unable to open customization panel from floating button tap", error)
+                            editorView = null
                         }
                     }
                     true
