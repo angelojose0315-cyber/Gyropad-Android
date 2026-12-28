@@ -1045,8 +1045,13 @@ class GyropadOverlayService : Service() {
             contentDescription = "Resize customization panel"
         }
         editorRoot.addView(resizeGrip, FrameLayout.LayoutParams(dp(38), dp(38), Gravity.BOTTOM or Gravity.RIGHT))
-        wm.addView(editorRoot, panelLp)
+        // Mark the editor as opening before attaching it. This prevents a second
+        // floating-button event from racing the WindowManager attachment and also
+        // lets the catch block reliably remove a partially attached editor.
         editorView = editorRoot
+        android.util.Log.i("TouchpadOverlay", "Opening customization editor")
+        wm.addView(editorRoot, panelLp)
+        android.util.Log.i("TouchpadOverlay", "Customization editor attached")
         var panelDragX = 0f; var panelDragY = 0f
         var panelOriginX = panelLp.x; var panelOriginY = panelLp.y
         header.setOnTouchListener { _, event ->
@@ -1102,9 +1107,12 @@ class GyropadOverlayService : Service() {
         }
         refresh()
         } catch (error: RuntimeException) {
-            editorView?.let { attached -> try { wm.removeView(attached) } catch (_: RuntimeException) {} }
-            editorView = null
             android.util.Log.e("TouchpadOverlay", "Customization panel failed to open", error)
+            editorView?.let { attached ->
+                try { wm.removeView(attached) } catch (_: RuntimeException) {}
+            }
+            editorView = null
+            selectedControlBadge = null
         }
     }
 
