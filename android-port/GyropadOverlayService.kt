@@ -1,0 +1,433 @@
+package com.gyropad.android
+
+import android.app.AlertDialog
+import android.app.Service
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
+import android.os.IBinder
+import android.provider.Settings
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.widget.ArrayAdapter
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.SeekBar
+import android.widget.Spinner
+import android.widget.TextView
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/**
+ * Glass-style touch overlay based on the Gyropad Glass 2.3.1 layout.
+ * Layout coordinates are stored as screen-relative pixels and survive restarts.
+ */
+class GyropadOverlayService : Service() {
+    private lateinit var wm: WindowManager
+    private val views = mutableListOf<View>()
+    private val controls = linkedMapOf<String, View>()
+    private val prefs by lazy { getSharedPreferences("gamepad_layout", MODE_PRIVATE) }
+    private var editMode = false
+    private var controlsVisible = true
+    private var selectedKey = "AIM"
+    private var aimLastX = 0f
+    private var aimLastY = 0f
+    private var aimPointer = -1
+    private var stickPointer = -1
+    private var stickCenterX = 0f
+    private var stickCenterY = 0f
+    private var stickKnob: View? = null
+    private val labels = linkedMapOf(
+        "AIM" to "RIGHT AIM TOUCHPAD", "LEFT_STICK" to "LEFT STICK",
+        "A" to "A", "B" to "B", "X" to "X", "Y" to "Y",
+        "LB" to "LB", "RB" to "RB", "LT" to "LT", "RT" to "RT",
+        "SELECT" to "SELECT", "START" to "START", "L3" to "L3", "R3" to "R3",
+        "UP" to "DPAD UP", "DOWN" to "DPAD DOWN",
+        "LEFT" to "DPAD LEFT", "RIGHT" to "DPAD RIGHT"
+    )
+
+    override fun onCreate() {
+        super.onCreate()
+        if (!Settings.canDrawOverlays(this)) { stopSelf(); return }
+        wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        buildOverlay()
+    }
+
+    private fun screenWidth() = resources.displayMetrics.widthPixels
+    private fun screenHeight() = resources.displayMetrics.heightPixels
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
+
+    private data class Placement(val x: Float, val y: Float, val w: Float, val h: Float)
+
+    private val defaults = mapOf(
+        "AIM" to Placement(.51f, .47f, .44f, .41f),
+        "LEFT_STICK" to Placement(.20f, .62f, .12f, .12f),
+        "LB" to Placement(.03f, .10f, .15f, .08f),
+        "LT" to Placement(.03f, .01f, .15f, .08f),
+        "RB" to Placement(.86f, .10f, .13f, .07f),
+        "RT" to Placement(.83f, .00f, .15f, .08f),
+        "SELECT" to Placement(.40f, .00f, .08f, .04f),
+        "START" to Placement(.52f, .00f, .08f, .04f),
+        "Y" to Placement(.70f, .00f, .045f, .08f),
+        "A" to Placement(.75f, .00f, .045f, .08f),
+        "X" to Placement(.70f, .08f, .045f, .08f),
+        "B" to Placement(.76f, .10f, .045f, .08f),
+        "R3" to Placement(.91f, .20f, .05f, .09f),
+        "UP" to Placement(.09f, .43f, .045f, .09f),
+        "LEFT" to Placement(.045f, .53f, .045f, .09f),
+        "RIGHT" to Placement(.135f, .53f, .045f, .09f),
+        "DOWN" to Placement(.09f, .63f, .045f, .09f),
+        "L3" to Placement(.045f, .79f, .045f, .09f)
+    )
+
+    private fun placement(key: String): Placement {
+        val d = defaults.getValue(key)
+        return Placement(
+            prefs.getFloat("${key}_x", d.x) * screenWidth(),
+            prefs.getFloat("${key}_y", d.y) * screenHeight(),
+            prefs.getFloat("${key}_w", d.w) * screenWidth(),
+            prefs.getFloat("${key}_h", d.h) * screenHeight()
+        )
+    }
+
+    private fun params(p: Placement) = WindowManager.LayoutParams(
+        max(dp(28), p.w.roundToInt()), max(dp(28), p.h.roundToInt()),
+        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+        PixelFormat.TRANSLUCENT
+    ).apply {
+        gravity = Gravity.TOP or Gravity.LEFT
+        x = p.x.roundToInt().coerceIn(0, max(0, screenWidth() - width))
+        y = p.y.roundToInt().coerceIn(0, max(0, screenHeight() - height))
+    }
+
+    private fun glass(round: Float = 18f, fill: Int = 0x553c4654): GradientDrawable =
+        GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(round.toInt()).toFloat()
+            setColor(fill)
+            setStroke(dp(1), 0x66ffffff)
+        }
+
+    private fun addControl(key: String, view: View) {
+        val p = placement(key)
+        view.alpha = prefs.getFloat("${key}_opacity", .30f)
+        view.tag = key
+        view.visibility = if (controlsVisible) View.VISIBLE else View.GONE
+        view.setOnTouchListener { v, e ->
+            if (editMode) {
+                dragControl(v, e)
+            } else {
+                handleControlTouch(key, v, e)
+            }
+        }
+        controls[key] = view
+        val lp = params(p)
+        wm.addView(view, lp)
+        views.add(view)
+    }
+
+    private var dragKey: String? = null
+    private var dragPointer = -1
+    private var dragStartX = 0f
+    private var dragStartY = 0f
+    private var dragOriginX = 0
+    private var dragOriginY = 0
+
+    private fun dragControl(view: View, event: MotionEvent): Boolean {
+        val lp = view.layoutParams as WindowManager.LayoutParams
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                dragKey = view.tag as? String
+                dragPointer = event.getPointerId(event.actionIndex)
+                dragStartX = event.rawX
+                dragStartY = event.rawY
+                dragOriginX = lp.x
+                dragOriginY = lp.y
+                view.alpha = max(.45f, view.alpha)
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (event.getPointerId(event.actionIndex.coerceAtMost(event.pointerCount - 1)) == dragPointer ||
+                    (0 until event.pointerCount).any { event.getPointerId(it) == dragPointer }) {
+                    val index = (0 until event.pointerCount).firstOrNull { event.getPointerId(it) == dragPointer } ?: return true
+                    lp.x = (dragOriginX + event.getX(index) - (dragStartX - (event.rawX - event.getX(index)))).roundToInt()
+                        .coerceIn(0, max(0, screenWidth() - lp.width))
+                    lp.y = (dragOriginY + event.getY(index) - (dragStartY - (event.rawY - event.getY(index)))).roundToInt()
+                        .coerceIn(0, max(0, screenHeight() - lp.height))
+                    wm.updateViewLayout(view, lp)
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_UP -> {
+                view.alpha = prefs.getFloat("${view.tag}_opacity", .30f)
+                dragKey = null
+                dragPointer = -1
+                return true
+            }
+        }
+        return true
+    }
+
+    private fun handleControlTouch(key: String, view: View, e: MotionEvent): Boolean {
+        when (key) {
+            "AIM" -> {
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        aimPointer = e.getPointerId(e.actionIndex)
+                        aimLastX = e.rawX; aimLastY = e.rawY
+                        view.alpha = .22f
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val i = (0 until e.pointerCount).firstOrNull { e.getPointerId(it) == aimPointer }
+                        if (i != null) {
+                            val x = e.getX(i) + (view.layoutParams as WindowManager.LayoutParams).x
+                            val y = e.getY(i) + (view.layoutParams as WindowManager.LayoutParams).y
+                            val dx = x - aimLastX; val dy = y - aimLastY
+                            if (kotlin.math.abs(dx) + kotlin.math.abs(dy) > dp(1)) {
+                                GyropadAccessibilityService.instance?.swipe(aimLastX, aimLastY, x, y, 65)
+                                aimLastX = x; aimLastY = y
+                            }
+                        }
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_UP -> {
+                        aimPointer = -1; view.alpha = prefs.getFloat("AIM_opacity", .30f)
+                    }
+                }
+                return true
+            }
+            "LEFT_STICK" -> {
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        stickPointer = e.getPointerId(e.actionIndex)
+                        val loc = IntArray(2); view.getLocationOnScreen(loc)
+                        stickCenterX = loc[0] + view.width / 2f
+                        stickCenterY = loc[1] + view.height / 2f
+                        view.alpha = .24f
+                        moveStickKnob(e.x, e.y, view)
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val i = (0 until e.pointerCount).firstOrNull { e.getPointerId(it) == stickPointer }
+                        if (i != null) moveStickKnob(e.getX(i), e.getY(i), view)
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_UP -> {
+                        stickPointer = -1
+                        stickKnob?.translationX = 0f; stickKnob?.translationY = 0f
+                        view.alpha = prefs.getFloat("LEFT_STICK_opacity", .30f)
+                    }
+                }
+                return true
+            }
+            else -> {
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> { view.alpha = .65f; return true }
+                    MotionEvent.ACTION_UP -> {
+                        view.alpha = prefs.getFloat("${key}_opacity", .30f)
+                        val loc = IntArray(2); view.getLocationOnScreen(loc)
+                        GyropadAccessibilityService.instance?.tap(loc[0] + view.width / 2f, loc[1] + view.height / 2f)
+                        return true
+                    }
+                    MotionEvent.ACTION_CANCEL -> { view.alpha = prefs.getFloat("${key}_opacity", .30f); return true }
+                }
+            }
+        }
+        return true
+    }
+
+    private fun moveStickKnob(x: Float, y: Float, base: View) {
+        val radius = min(base.width, base.height) * .30f
+        val dx = x - base.width / 2f
+        val dy = y - base.height / 2f
+        val length = kotlin.math.sqrt(dx * dx + dy * dy).coerceAtLeast(1f)
+        val scale = min(1f, radius / length)
+        stickKnob?.translationX = dx * scale
+        stickKnob?.translationY = dy * scale
+        GyropadAccessibilityService.instance?.swipe(
+            stickCenterX, stickCenterY,
+            stickCenterX + dx * scale, stickCenterY + dy * scale, 70
+        )
+    }
+
+    private fun buildOverlay() {
+        val aim = TextView(this).apply {
+            text = "AIM  •  SWIPE"
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTextColor(0xccffffff.toInt())
+            background = glass(28f, 0x333c4654)
+        }
+        addControl("AIM", aim)
+
+        val stick = FrameLayout(this).apply { background = glass(100f, 0x443c4654) }
+        val knob = View(this).apply { background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(0x66ffffff)
+            setStroke(dp(1), 0x99ffffff.toInt())
+        } }
+        stick.addView(knob, FrameLayout.LayoutParams(-1, -1).apply {
+            width = dp(42); height = dp(42); gravity = Gravity.CENTER
+        })
+        stickKnob = knob
+        addControl("LEFT_STICK", stick)
+
+        listOf("UP" to "↑", "DOWN" to "↓", "LEFT" to "←", "RIGHT" to "→").forEach { (key, glyph) ->
+            addControl(key, buttonView(glyph, true))
+        }
+        listOf("A", "B", "X", "Y", "LB", "RB", "LT", "RT", "SELECT", "START", "L3", "R3").forEach {
+            addControl(it, buttonView(it, false))
+        }
+
+        val bubble = TextView(this).apply {
+            text = "🎮"; textSize = 22f; gravity = Gravity.CENTER
+            setTextColor(Color.WHITE); background = glass(50f, 0x99404b5a.toInt())
+            setOnClickListener { toggleControls() }
+            setOnLongClickListener { showLayoutEditor(); true }
+        }
+        val b = WindowManager.LayoutParams(dp(54), dp(54),
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT).apply {
+            gravity = Gravity.TOP or Gravity.RIGHT; x = dp(16); y = dp(80)
+        }
+        wm.addView(bubble, b); views.add(bubble)
+    }
+
+    private fun buttonView(label: String, dpad: Boolean): View = TextView(this).apply {
+        text = label
+        textSize = if (dpad) 23f else if (label.length > 1) 11f else 18f
+        gravity = Gravity.CENTER
+        setTextColor(Color.WHITE)
+        background = if (dpad) glass(12f, 0x443c4654) else glass(50f, 0x553c4654)
+    }
+
+    private fun toggleControls() {
+        controlsVisible = !controlsVisible
+        controls.values.forEach { it.visibility = if (controlsVisible) View.VISIBLE else View.GONE }
+    }
+
+    private fun showLayoutEditor() {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(16), dp(20), dp(12))
+            background = glass(22f, 0xee171b22.toInt())
+        }
+        val title = TextView(this).apply {
+            text = "CONTROL CUSTOMIZATION"
+            textSize = 15f; setTextColor(Color.WHITE)
+            setPadding(0, 0, 0, dp(12))
+        }
+        panel.addView(title)
+        val spinner = Spinner(this)
+        val keys = labels.keys.toList()
+        spinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels.values.toList())
+        spinner.setSelection(keys.indexOf(selectedKey).coerceAtLeast(0))
+        panel.addView(spinner)
+        val widthLabel = TextView(this).apply { setTextColor(Color.WHITE); text = "Control width" }
+        panel.addView(widthLabel)
+        val width = SeekBar(this).apply { max = 600 }
+        panel.addView(width)
+        val heightLabel = TextView(this).apply { setTextColor(Color.WHITE); text = "Control height" }
+        panel.addView(heightLabel)
+        val height = SeekBar(this).apply { max = 600 }
+        panel.addView(height)
+        val opacityLabel = TextView(this).apply { setTextColor(Color.WHITE); text = "Opacity" }
+        panel.addView(opacityLabel)
+        val opacity = SeekBar(this).apply { max = 100 }
+        panel.addView(opacity)
+        fun refresh() {
+            selectedKey = keys[spinner.selectedItemPosition]
+            val lp = controls.getValue(selectedKey).layoutParams as WindowManager.LayoutParams
+            width.progress = lp.width.coerceIn(28, 628) - 28
+            height.progress = lp.height.coerceIn(28, 628) - 28
+            opacity.progress = (prefs.getFloat("${selectedKey}_opacity", .30f) * 100).roundToInt()
+        }
+        spinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) = refresh()
+        }
+        fun resize(which: String, value: Int) {
+            val v = controls.getValue(selectedKey)
+            val lp = v.layoutParams as WindowManager.LayoutParams
+            if (which == "width") lp.width = max(dp(28), value + 28) else lp.height = max(dp(28), value + 28)
+            wm.updateViewLayout(v, lp)
+        }
+        width.setOnSeekBarChangeListener(seekListener { resize("width", it) })
+        height.setOnSeekBarChangeListener(seekListener { resize("height", it) })
+        opacity.setOnSeekBarChangeListener(seekListener {
+            val v = it / 100f
+            controls.getValue(selectedKey).alpha = v
+            prefs.edit().putFloat("${selectedKey}_opacity", v).apply()
+        })
+        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val edit = TextView(this).apply {
+            text = "MOVE CONTROLS"; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            setPadding(dp(10), dp(12), dp(10), dp(12))
+            setOnClickListener {
+                editMode = !editMode
+                text = if (editMode) "DONE MOVING" else "MOVE CONTROLS"
+                controls.values.forEach { it.alpha = if (editMode) .58f else prefs.getFloat("${it.tag}_opacity", .30f) }
+            }
+        }
+        val save = TextView(this).apply {
+            text = "SAVE LAYOUT"; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            setPadding(dp(10), dp(12), dp(10), dp(12))
+            setOnClickListener { saveLayout(); editMode = false; dialog.dismiss() }
+        }
+        val reset = TextView(this).apply {
+            text = "RESET"; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            setPadding(dp(10), dp(12), dp(10), dp(12))
+            setOnClickListener { resetLayout(); dialog.dismiss(); showLayoutEditor() }
+        }
+        buttons.addView(edit, LinearLayout.LayoutParams(0, -2, 1f))
+        buttons.addView(save, LinearLayout.LayoutParams(0, -2, 1f))
+        buttons.addView(reset, LinearLayout.LayoutParams(0, -2, 1f))
+        panel.addView(buttons)
+        val dialog = AlertDialog.Builder(this).setView(panel).setNegativeButton("CLOSE", null).create()
+        dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+        dialog.show()
+        refresh()
+    }
+
+    private fun seekListener(change: (Int) -> Unit) = object : SeekBar.OnSeekBarChangeListener {
+        override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) { if (fromUser) change(progress) }
+        override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+        override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+    }
+
+    private fun saveLayout() {
+        val edit = prefs.edit()
+        controls.forEach { (key, view) ->
+            val lp = view.layoutParams as WindowManager.LayoutParams
+            edit.putFloat("${key}_x", lp.x.toFloat() / screenWidth())
+            edit.putFloat("${key}_y", lp.y.toFloat() / screenHeight())
+            edit.putFloat("${key}_w", lp.width.toFloat() / screenWidth())
+            edit.putFloat("${key}_h", lp.height.toFloat() / screenHeight())
+            edit.putFloat("${key}_opacity", view.alpha.coerceIn(.05f, 1f))
+        }
+        edit.apply()
+    }
+
+    private fun resetLayout() {
+        prefs.edit().clear().apply()
+        controls.forEach { (key, view) ->
+            val p = defaults.getValue(key)
+            val lp = params(p)
+            wm.updateViewLayout(view, lp)
+            view.alpha = .30f
+        }
+    }
+
+    private fun dragControl(v: View, e: MotionEvent, unused: Unit = Unit): Boolean = dragControl(v, e)
+
+    override fun onDestroy() {
+        views.forEach { try { wm.removeView(it) } catch (_: Exception) {} }
+        views.clear(); controls.clear()
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+}
