@@ -109,11 +109,11 @@ object GamepadBridge {
             args=current
             status="Requesting Shizuku shell service…"
             bound=true
-            Shizuku.bindUserService(current,connection)
-            handler.removeCallbacks(timeout)
-            handler.postDelayed(timeout,15_000L)
             Shizuku.removeBinderDeadListener(binderDeadListener)
             Shizuku.addBinderDeadListener(binderDeadListener)
+            handler.removeCallbacks(timeout)
+            handler.postDelayed(timeout,15_000L)
+            Shizuku.bindUserService(current,connection)
         } catch (t:Throwable) {
             bound=false; remote=null; handler.removeCallbacks(timeout)
             status="Shizuku bind failed: ${t.javaClass.simpleName}: ${t.message}"
