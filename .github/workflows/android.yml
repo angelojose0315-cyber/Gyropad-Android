@@ -1,4 +1,5 @@
 name: Build Gyropad Android APK
+# Rebuild after Kotlin source and coroutine dependency fixes
 
 on:
   workflow_dispatch:
