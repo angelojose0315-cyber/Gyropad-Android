@@ -22,6 +22,7 @@ import android.widget.Spinner
 import android.widget.TextView
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /**
@@ -313,7 +314,7 @@ class GyropadOverlayService : Service() {
         val raw = delta * (16.67f / sample) * sensitivity / 50f
         val magnitude = kotlin.math.abs(raw)
         if (magnitude < .0018f) return 0f
-        val precise = kotlin.math.pow(magnitude.coerceIn(0f, 1f), curve.coerceIn(.80f, 1.60f))
+        val precise = magnitude.coerceIn(0f, 1f).pow(curve.coerceIn(.80f, 1.60f))
         val boostAmount = ((magnitude - threshold.coerceIn(.05f, .50f)) / .46f).coerceIn(0f, 1f)
         val boost = 1f + (flickStrength.coerceIn(1f, 3.5f) - 1f) * boostAmount
         return kotlin.math.sign(raw) * (precise * boost).coerceIn(0f, 1f)
