@@ -321,7 +321,6 @@ class LayoutEditorActivity : Activity() {
             setPadding(0, dp(4), 0, dp(8))
         }
         editorPanel.addView(grip, 0, LinearLayout.LayoutParams(-1, dp(34)))
-        val landscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
         val screenWidth = resources.displayMetrics.widthPixels
         val screenHeight = resources.displayMetrics.heightPixels
         // Keep the editor to exactly half of the available screen area:
@@ -329,7 +328,7 @@ class LayoutEditorActivity : Activity() {
         val panelWidth = (screenWidth * .50f).roundToInt()
         root.addView(editorPanel, FrameLayout.LayoutParams(panelWidth, screenHeight, Gravity.START or Gravity.TOP))
         setContentView(root)
-        var panelExpanded = false
+        var panelExpanded = true
         fun setPanelExpanded(expanded: Boolean) {
             panelExpanded = expanded
             grip.text = if (expanded) "━━━━   EDIT CONTROLS   ▾   ━━━━" else "━━━━   EDIT CONTROLS   ▴   ━━━━"
@@ -338,26 +337,50 @@ class LayoutEditorActivity : Activity() {
                 editorPanel.animate().translationY(if (expanded) 0f else hidden).setDuration(180).start()
             }
         }
+        var dragStartX = 0f
         var dragStartY = 0f
-        var panelStartTranslation = 0f
-        grip.setOnClickListener { setPanelExpanded(!panelExpanded) }
+        var panelStartX = 0f
+        var panelStartY = 0f
+        var handleMoved = false
         grip.setOnTouchListener { _, event ->
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { dragStartY = event.rawY; panelStartTranslation = editorPanel.translationY; true }
+                MotionEvent.ACTION_DOWN -> {
+                    dragStartX = event.rawX
+                    dragStartY = event.rawY
+                    panelStartX = editorPanel.translationX
+                    panelStartY = editorPanel.translationY
+                    handleMoved = false
+                    true
+                }
                 MotionEvent.ACTION_MOVE -> {
-                    val hidden = (editorPanel.height - dp(54)).coerceAtLeast(0).toFloat()
-                    editorPanel.translationY = (panelStartTranslation + event.rawY - dragStartY).coerceIn(0f, hidden)
+                    val dx = event.rawX - dragStartX
+                    val dy = event.rawY - dragStartY
+                    if (kotlin.math.abs(dx) > dp(5) || kotlin.math.abs(dy) > dp(5)) handleMoved = true
+                    if (handleMoved) {
+                        val maxX = (root.width - editorPanel.width).coerceAtLeast(0).toFloat()
+                        val maxY = (root.height - dp(54)).coerceAtLeast(0).toFloat()
+                        val hidden = (editorPanel.height - dp(54)).coerceAtLeast(0).toFloat()
+                        editorPanel.translationX = (panelStartX + dx).coerceIn(-editorPanel.left.toFloat(), maxX - editorPanel.left)
+                        editorPanel.translationY = (panelStartY + dy).coerceIn(0f, maxY.coerceAtMost(hidden))
+                    }
                     true
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    val hidden = (editorPanel.height - dp(54)).coerceAtLeast(0).toFloat()
-                    setPanelExpanded(editorPanel.translationY < hidden / 2f)
+                MotionEvent.ACTION_UP -> {
+                    if (!handleMoved) {
+                        setPanelExpanded(!panelExpanded)
+                    } else {
+                        val hidden = (editorPanel.height - dp(54)).coerceAtLeast(0).toFloat()
+                        setPanelExpanded(editorPanel.translationY < hidden / 2f)
+                    }
                     true
                 }
+                MotionEvent.ACTION_CANCEL -> true
                 else -> true
             }
         }
-        editorPanel.post { setPanelExpanded(false) }
+        // Open immediately on entry; the handle is a one-tap collapse/expand target
+        // and can be dragged horizontally or vertically to reposition the panel.
+        editorPanel.post { setPanelExpanded(true) }
 
         widthBar.setOnSeekBarChangeListener(listener { applySelectedGeometry(width = it) })
         heightBar.setOnSeekBarChangeListener(listener { applySelectedGeometry(height = it) })
