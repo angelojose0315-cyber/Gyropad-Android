@@ -5,5 +5,5 @@ interface IGamepadService {
     void sendState(int buttons, float leftX, float leftY, float rightX, float rightY) = 2;
     void stopDevice() = 3;
     String status() = 4;
-    void destroy() = 16777114;
+    void destroy() = 57320;
 }
