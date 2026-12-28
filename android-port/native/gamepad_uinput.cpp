@@ -7,6 +7,7 @@
 #include <cstring>
 #include <cerrno>
 #include <algorithm>
+#include <cmath>
 
 static bool emit(int fd, unsigned short type, unsigned short code, int value) {
     input_event ev{};
@@ -50,7 +51,7 @@ Java_com_gyropad_android_GamepadUserService_nativeSend(JNIEnv*, jobject, jint fd
     ok &= emit(fd, EV_ABS, ABS_Y, axis(ly));
     ok &= emit(fd, EV_ABS, ABS_RX, axis(rx));
     ok &= emit(fd, EV_ABS, ABS_RY, axis(ry));
-    const int hx = ((mask >> 14) & 1) - ((mask >> 15) & 1);
+    const int hx = ((mask >> 15) & 1) - ((mask >> 14) & 1);
     const int hy = ((mask >> 13) & 1) - ((mask >> 12) & 1);
     ok &= emit(fd, EV_ABS, ABS_HAT0X, hx);
     ok &= emit(fd, EV_ABS, ABS_HAT0Y, hy);
