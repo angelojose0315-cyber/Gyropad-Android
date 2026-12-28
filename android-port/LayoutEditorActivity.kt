@@ -407,11 +407,20 @@ class LayoutEditorActivity : Activity() {
                 }
             } else {
                 TextView(this).apply {
-                    text = label
-                    textSize = if (key == "AIM") 10f else 11f
+                    text = when (key) {
+                        "UP" -> "↑"; "DOWN" -> "↓"; "LEFT" -> "←"; "RIGHT" -> "→"
+                        "SELECT" -> "▤"; "START" -> "☰"
+                        else -> label
+                    }
+                    textSize = when (key) {
+                        "AIM" -> 10f
+                        "UP", "DOWN", "LEFT", "RIGHT" -> 22f
+                        "SELECT", "START" -> 17f
+                        else -> 11f
+                    }
                     typeface = Typeface.DEFAULT_BOLD
                     gravity = Gravity.CENTER
-                    setTextColor(0xffe9f5ff.toInt())
+                    setTextColor(previewTint(key))
                     background = previewBackground(key)
                     isClickable = true
                     contentDescription = "Drag ${labels[key]} to reposition"
@@ -505,11 +514,26 @@ class LayoutEditorActivity : Activity() {
         controlViews[selectedKey]?.let { applyPreviewRoundness(selectedKey, it) }
     }
 
+    private fun previewTint(key: String): Int = when (key) {
+        "A" -> 0xff65e69a.toInt(); "B" -> 0xffff7777.toInt()
+        "X" -> 0xff75baff.toInt(); "Y" -> 0xffffd36e.toInt()
+        "LB", "RB" -> 0xffa9dcff.toInt()
+        "LT", "RT" -> 0xffffc98b.toInt()
+        "SELECT", "START" -> 0xffe5edf7.toInt()
+        "L3", "R3" -> 0xffb8d9f2.toInt()
+        else -> 0xffeaf4ff.toInt()
+    }
+
     private fun previewBackground(key: String): GradientDrawable {
         val radius = prefs.getInt("${key}_roundness", 50).coerceIn(0, 100) / 100f
+        val fill = when (key) {
+            "A", "B", "X", "Y" -> 0x66505b68
+            "LB", "RB", "LT", "RT" -> 0x554b6274
+            else -> 0x66505f70
+        }
         return GradientDrawable().apply {
-            setColor(0x66505f70)
-            setStroke(dp(1), 0x33ffffff)
+            setColor(fill)
+            setStroke(dp(1), 0x55ffffff)
             cornerRadius = dp(30).toFloat() * radius
         }
     }
