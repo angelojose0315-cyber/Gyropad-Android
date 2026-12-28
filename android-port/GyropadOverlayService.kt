@@ -426,16 +426,6 @@ class GyropadOverlayService : Service() {
             text = "SET TOUCHPAD TO FULL SCREEN"
             setTextColor(Color.WHITE); gravity = Gravity.CENTER
             setPadding(dp(10), dp(12), dp(10), dp(12))
-            setOnClickListener {
-                selectedKey = "AIM"
-                spinner.setSelection(keys.indexOf("AIM"))
-                val v = controls.getValue("AIM")
-                val lp = v.layoutParams as WindowManager.LayoutParams
-                lp.x = 0; lp.y = 0
-                lp.width = screenWidth(); lp.height = screenHeight()
-                wm.updateViewLayout(v, lp)
-                refresh()
-            }
         }
         panel.addView(fullScreenPad)
         val xLabel = TextView(this).apply { setTextColor(Color.WHITE); text = "Horizontal position (0–1000)" }
@@ -458,6 +448,16 @@ class GyropadOverlayService : Service() {
             xPosition.progress = ((lp.x.toFloat() / max(1, screenWidth() - lp.width)) * 1000).roundToInt().coerceIn(0, 1000)
             yPosition.progress = ((lp.y.toFloat() / max(1, screenHeight() - lp.height)) * 1000).roundToInt().coerceIn(0, 1000)
             opacity.progress = (prefs.getFloat("${selectedKey}_opacity", .30f) * 100).roundToInt()
+        }
+        fullScreenPad.setOnClickListener {
+            selectedKey = "AIM"
+            spinner.setSelection(keys.indexOf("AIM"))
+            val v = controls.getValue("AIM")
+            val lp = v.layoutParams as WindowManager.LayoutParams
+            lp.x = 0; lp.y = 0
+            lp.width = screenWidth(); lp.height = screenHeight()
+            wm.updateViewLayout(v, lp)
+            refresh()
         }
         spinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
