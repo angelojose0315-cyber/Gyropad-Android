@@ -276,7 +276,7 @@ class LayoutEditorActivity : Activity() {
         settings.addView(aimSection)
         selectEditorTab(0)
         editorPanel.addView(settings)
-        editorPanel.addView(aimSettingsScroll, LinearLayout.LayoutParams(-1, dp(104)).apply { bottomMargin = dp(6) })
+        aimSection.addView(aimSettingsScroll, LinearLayout.LayoutParams(-1, dp(104)).apply { bottomMargin = dp(2) })
 
 
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
