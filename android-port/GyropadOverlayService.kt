@@ -300,12 +300,11 @@ class GyropadOverlayService : Service() {
                                     val sx = prefs.getFloat("aim_sensitivity_x", .86f)
                                     val sy = prefs.getFloat("aim_sensitivity_y", .76f)
                                     val curve = prefs.getFloat("aim_precision_curve", .98f)
-                                    val flick = prefs.getFloat("aim_flick_strength", 1.45f)
                                     val frameNormalizedX = moveX * (16.67f / elapsedMs)
                                     val frameNormalizedY = moveY * (16.67f / elapsedMs)
                                     GamepadBridge.setRight(
-                                        aimAxis(frameNormalizedX, sx, curve, flick, distance),
-                                        aimAxis(frameNormalizedY, sy, curve, flick, distance)
+                                        aimAxis(frameNormalizedX, sx, curve),
+                                        aimAxis(frameNormalizedY, sy, curve)
                                     )
                                 }
                                 inputHandler.removeCallbacks(aimRecenter)
@@ -416,20 +415,14 @@ class GyropadOverlayService : Service() {
         else -> 0
     }
 
-    // Port of Gyropad Glass 2.4.0: 28dp full-deflection travel,
-    // fine tracking curve, and distance-based quick-turn acceleration.
-    private fun aimAxis(delta: Float, sensitivity: Float, curve: Float,
-                        flickStrength: Float, sampleDistance: Float): Float {
-        // Normalize touch response so small high-frequency samples remain useful.
+    // Relative touchpad response: consistent linear sensitivity with a
+    // precision curve, but no distance-based flick boost or acceleration.
+    private fun aimAxis(delta: Float, sensitivity: Float, curve: Float): Float {
         val raw = delta * sensitivity / 9.5f
         val magnitude = kotlin.math.abs(raw)
         if (magnitude < .00035f) return 0f
         val precise = magnitude.coerceIn(0f, 1f).pow(curve.coerceIn(.80f, 1.60f))
-        val threshold = prefs.getFloat("aim_flick_threshold", .16f).coerceIn(.05f, .50f)
-        val flickAmount = ((sampleDistance - (threshold * 100f)) /
-            (32f - threshold * 100f).coerceAtLeast(1f)).coerceIn(0f, 1f)
-        val boost = 1f + (flickStrength.coerceIn(1f, 3.5f) - 1f) * flickAmount
-        return kotlin.math.sign(raw) * (precise * boost).coerceIn(0f, 1f)
+        return kotlin.math.sign(raw) * precise.coerceIn(0f, 1f)
     }
 
     private fun buildOverlay() {
