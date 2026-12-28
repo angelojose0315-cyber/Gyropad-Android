@@ -247,7 +247,7 @@ class GyropadOverlayService : Service() {
                                     )
                                 }
                                 inputHandler.removeCallbacks(aimRecenter)
-                                inputHandler.postDelayed(aimRecenter, 38L)
+                                inputHandler.postDelayed(aimRecenter, prefs.getInt("aim_recenter_delay_ms", 38).coerceIn(20, 150).toLong())
                             }
                             aimLastX = x; aimLastY = y; aimLastTime = e.eventTime
                         }
