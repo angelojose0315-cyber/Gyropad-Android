@@ -430,6 +430,17 @@ class GyropadOverlayService : Service() {
             controls.getValue(selectedKey).alpha = v
             prefs.edit().putFloat("${selectedKey}_opacity", v).apply()
         })
+        val aimTitle = TextView(this).apply {
+            text = "RIGHT AIM • RESPONSE SETTINGS"
+            setTextColor(Color.WHITE); textSize = 13f
+            setPadding(0, dp(14), 0, dp(4))
+        }
+        panel.addView(aimTitle)
+        addAimPreference(panel, "Horizontal sensitivity", "aim_sensitivity_x", .10f, 3.00f, 290, 1.00f)
+        addAimPreference(panel, "Vertical sensitivity", "aim_sensitivity_y", .10f, 3.00f, 290, 1.00f)
+        addAimPreference(panel, "Tracking / micro-aim response", "aim_precision_curve", .80f, 1.60f, 80, .98f)
+        addAimPreference(panel, "Flick strength / boost", "aim_flick_strength", 1.00f, 3.50f, 50, 2.00f)
+        addAimPreference(panel, "Flick activation threshold", "aim_flick_threshold", .05f, .50f, 45, .14f)
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         lateinit var dialog: AlertDialog
         val edit = TextView(this).apply {
@@ -488,6 +499,28 @@ class GyropadOverlayService : Service() {
         wm.addView(chip, lp)
         views.add(chip)
         editSaveChip = chip
+    }
+
+    private fun addAimPreference(
+        panel: LinearLayout, label: String, key: String,
+        minValue: Float, maxValue: Float, steps: Int, defaultValue: Float
+    ) {
+        val valueLabel = TextView(this).apply {
+            setTextColor(Color.WHITE); textSize = 12f
+        }
+        panel.addView(valueLabel)
+        val bar = SeekBar(this).apply { max = steps }
+        fun update(progress: Int, save: Boolean) {
+            val value = minValue + (maxValue - minValue) * progress / steps.toFloat()
+            valueLabel.text = "$label: " + String.format(java.util.Locale.US, "%.2f", value) +
+                if (key == "aim_flick_strength") "×" else ""
+            if (save) prefs.edit().putFloat(key, value).apply()
+        }
+        bar.progress = (((prefs.getFloat(key, defaultValue) - minValue) /
+            (maxValue - minValue)) * steps).roundToInt().coerceIn(0, steps)
+        update(bar.progress, false)
+        bar.setOnSeekBarChangeListener(seekListener { update(it, true) })
+        panel.addView(bar)
     }
 
     private fun seekListener(change: (Int) -> Unit) = object : SeekBar.OnSeekBarChangeListener {
