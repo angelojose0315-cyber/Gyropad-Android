@@ -506,7 +506,7 @@ class GyropadOverlayService : Service() {
             text = "🎮"; textSize = 22f; gravity = Gravity.CENTER
             setTextColor(Color.WHITE); background = glass(50f, 0x99404b5a.toInt())
             elevation = dp(12).toFloat()
-            contentDescription = "Touchpad floating gamepad. Tap to show or hide controls. Hold to open customization. Drag to move."
+            contentDescription = "Touchpad floating gamepad. Tap to show or hide controls. Drag to move."
         }
         val b = WindowManager.LayoutParams(dp(54), dp(54),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -516,35 +516,23 @@ class GyropadOverlayService : Service() {
         }
         var bubbleDownX = 0f; var bubbleDownY = 0f
         var bubbleOriginX = b.x; var bubbleOriginY = b.y
-        var bubbleMoved = false; var longPressTriggered = false
-        val longPress = Runnable {
-            if (!bubbleMoved && !longPressTriggered && editorView == null) {
-                longPressTriggered = true
-                try { showLayoutEditor() } catch (error: RuntimeException) {
-                    android.util.Log.e("TouchpadOverlay", "Unable to open customization panel", error)
-                    editorView = null
-                }
-            }
-        }
+        var bubbleMoved = false
         bubble.setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     bubbleDownX = event.rawX; bubbleDownY = event.rawY
                     bubbleOriginX = (v.layoutParams as WindowManager.LayoutParams).x
                     bubbleOriginY = (v.layoutParams as WindowManager.LayoutParams).y
-                    bubbleMoved = false; longPressTriggered = false
+                    bubbleMoved = false
                     v.animate().scaleX(1.12f).scaleY(1.12f).alpha(.92f).setDuration(100).start()
-                    inputHandler.postDelayed(longPress, 520L)
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = event.rawX - bubbleDownX; val dy = event.rawY - bubbleDownY
                     // A finger naturally drifts while held. Use a generous touch slop so
                     // tiny hand movement does not cancel the customization long-press.
-                    if (!longPressTriggered &&
-                        (kotlin.math.abs(dx) > dp(18) || kotlin.math.abs(dy) > dp(18))) {
+                    if (kotlin.math.abs(dx) > dp(8) || kotlin.math.abs(dy) > dp(8)) {
                         bubbleMoved = true
-                        inputHandler.removeCallbacks(longPress)
                         val lp = v.layoutParams as WindowManager.LayoutParams
                         lp.x = (bubbleOriginX - dx.roundToInt()).coerceIn(0, max(0, screenWidth() - lp.width))
                         lp.y = (bubbleOriginY + dy.roundToInt()).coerceIn(0, max(0, screenHeight() - lp.height))
