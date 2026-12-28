@@ -8,11 +8,12 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.util.Log
-import rikka.shizuku.Shizuku
+import com.iadb.Iadb
 
-/** Owns the app-to-shell Binder connection and the complete virtual-pad state. */
+/** iAdb-backed shell Binder connection and virtual controller state. */
 object GamepadBridge {
     private const val TAG = "GamepadBridge"
+    private const val REQUEST_CODE = 4107
     const val A=1 shl 0; const val B=1 shl 1; const val X=1 shl 2; const val Y=1 shl 3
     const val LB=1 shl 4; const val RB=1 shl 5; const val LT=1 shl 6; const val RT=1 shl 7
     const val SELECT=1 shl 8; const val START=1 shl 9; const val L3=1 shl 10; const val R3=1 shl 11
@@ -23,140 +24,144 @@ object GamepadBridge {
     @Volatile private var buttonMask=0
     @Volatile private var lx=0f; @Volatile private var ly=0f
     @Volatile private var rx=0f; @Volatile private var ry=0f
-    @Volatile var status="Not connected"; private set
+    @Volatile var status="iAdb not connected"; private set
     @Volatile private var bound=false
-    private var args: Shizuku.UserServiceArgs?=null
-    private var generation=0
+    private var args: Iadb.UserServiceArgs?=null
+    private var listenersRegistered=false
 
-    private val timeout = Runnable {
-        if (bound && remote == null) {
-            status = "Shizuku did not start GamepadUserService (API ${runCatching { Shizuku.getVersion() }.getOrDefault(-1)}). Open Shizuku > Logs and look for 'unable to start service' or 'GamepadUserService'. Check that the installed Gamepad APK is the latest build, then reconnect."
-            Log.e(TAG, status)
-        }
+    private val receivedListener = Iadb.OnBinderReceivedListener {
+        status="iAdb service detected. Checking permission…"
+        requestPermissionOrBind()
     }
-
-    private val binderDeadListener = Shizuku.OnBinderDeadListener {
-        remote=null; bound=false; generation++
-        handler.removeCallbacks(timeout)
-        status="Shizuku stopped or its Binder died. Start Shizuku and reconnect."
+    private val deadListener = Iadb.OnBinderDeadListener {
+        remote=null; bound=false
+        status="iAdb server stopped. Start iAdb and reconnect."
         Log.e(TAG,status)
+    }
+    private val permissionListener = Iadb.OnRequestPermissionResultListener { requestCode, result ->
+        if(requestCode==REQUEST_CODE && result==PackageManager.PERMISSION_GRANTED) {
+            bindUserService()
+        } else if(requestCode==REQUEST_CODE) {
+            status="iAdb permission denied. Grant shell access in iAdb and reconnect."
+        }
     }
 
     private val connection=object: ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
-            handler.removeCallbacks(timeout)
-            if (service == null || !service.isBinderAlive) {
-                remote=null; bound=false; status="Shizuku returned an invalid gamepad Binder."
-                Log.e(TAG,status); return
+            if(service==null || !service.isBinderAlive) {
+                remote=null;bound=false;status="iAdb returned an invalid gamepad Binder.";return
             }
             val api=IGamepadService.Stub.asInterface(service)
             remote=api
             try {
-                service.linkToDeath({
-                    remote=null
-                    bound=false
-                    status="Gamepad shell process died. Tap Connect to restart it."
-                    Log.e(TAG,status)
-                }, 0)
-            } catch (t:Throwable) { Log.w(TAG,"Could not link gamepad Binder death",t) }
-            try {
-                if (api == null) throw IllegalStateException("AIDL interface could not be created")
-                if (!api.startDevice()) {
-                    status="Shizuku shell service started, but virtual controller creation failed: ${api.status()}. Check /dev/uinput access."
-                    Log.e(TAG,status)
-                    return
+                if(!api.startDevice()) {
+                    status="iAdb shell started, but virtual controller creation failed: ${api.status()}. Check /dev/uinput access."
+                    Log.e(TAG,status);return
                 }
-                val detail=api.status()
-                status=if (detail.contains("uinput=connected")) "Connected • $detail"
-                    else "Service started but device is not ready • $detail"
+                status="Connected • ${api.status()}"
                 publish()
-                Log.i(TAG,"Gamepad service ready: $detail")
-            } catch (t: Throwable) {
+                Log.i(TAG,"iAdb gamepad service ready: ${api.status()}")
+            } catch(t:Throwable) {
                 remote=null
-                status="Gamepad service startup failed: ${t.javaClass.simpleName}: ${t.message}"
+                status="iAdb gamepad startup failed: ${t.javaClass.simpleName}: ${t.message}"
                 Log.e(TAG,status,t)
             }
         }
         override fun onServiceDisconnected(name: ComponentName?) {
-            remote=null; bound=false; handler.removeCallbacks(timeout)
-            status="Shizuku gamepad service disconnected. Reconnect to continue."
+            remote=null;bound=false
+            status="iAdb gamepad service disconnected. Reconnect to continue."
             Log.w(TAG,status)
         }
     }
 
-    @Synchronized fun bind(context: Context) {
+    @Synchronized fun connect(context: Context) {
         try {
-            if (!Shizuku.pingBinder()) { status="Shizuku Binder is unavailable. Open Shizuku, start its service, and retry."; return }
-            if (Shizuku.isPreV11()) { status="Shizuku API v11 or newer is required for UserService."; return }
-            if (Shizuku.checkSelfPermission()!=PackageManager.PERMISSION_GRANTED) {
-                status="Shizuku permission is not granted. Grant it and tap Connect again."; return
+            if(!listenersRegistered) {
+                Iadb.addBinderReceivedListenerSticky(receivedListener)
+                Iadb.addBinderDeadListener(deadListener)
+                Iadb.addRequestPermissionResultListener(permissionListener)
+                listenersRegistered=true
             }
-            val active = remote
-            if (active?.asBinder()?.isBinderAlive == true) {
-                try {
-                    if (active.startDevice()) {
-                        status = "Connected • ${active.status()}"
-                        publish()
-                    } else {
-                        status = "Shizuku service is bound, but virtual controller startup failed: ${active.status()}. Tap Connect to retry after checking the Shizuku log."
-                    }
-                } catch (t: Throwable) {
-                    status = "Shizuku controller retry failed: ${t.javaClass.simpleName}: ${t.message}"
-                    Log.e(TAG, status, t)
-                }
+            if(android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) {
+                status="iAdb requires Android 11 or newer.";return
+            }
+            if(!Iadb.pingBinder()) {
+                status="iAdb server not detected. Open iAdb, enable Wireless debugging, and start its service."
                 return
             }
-            if (bound) {
-                try { args?.let { Shizuku.unbindUserService(it,connection,true) } } catch (t:Throwable) {
-                    Log.w(TAG,"Cleaning stale service binding",t)
-                }
-                bound=false; remote=null
+            requestPermissionOrBind()
+        } catch(t:Throwable) {
+            status="iAdb connection error: ${t.javaClass.simpleName}: ${t.message}"
+            Log.e(TAG,status,t)
+        }
+    }
+
+    private fun requestPermissionOrBind() {
+        try {
+            if(!Iadb.pingBinder()) {
+                status="iAdb server is not running. Open iAdb and start its service.";return
             }
-            generation++
-            val current=Shizuku.UserServiceArgs(ComponentName(context,GamepadUserService::class.java))
+            if(Iadb.checkSelfPermission()!=PackageManager.PERMISSION_GRANTED) {
+                status="Requesting iAdb shell permission…"
+                Iadb.requestPermission(REQUEST_CODE)
+                return
+            }
+            bindUserService()
+        } catch(t:Throwable) {
+            status="iAdb permission check failed: ${t.javaClass.simpleName}: ${t.message}"
+            Log.e(TAG,status,t)
+        }
+    }
+
+    @Synchronized private fun bindUserService() {
+        try {
+            if(remote?.asBinder()?.isBinderAlive==true) {
+                val active=remote!!
+                if(active.startDevice()) {
+                    status="Connected • ${active.status()}";publish()
+                } else status="Controller startup failed: ${active.status()}"
+                return
+            }
+            if(bound) {
+                runCatching { args?.let { Iadb.unbindUserService(it,connection,false) } }
+                bound=false;remote=null
+            }
+            val current=Iadb.UserServiceArgs(ComponentName("com.gyropad.android","com.gyropad.android.GamepadUserService"))
                 .processNameSuffix("gamepad")
                 .tag("com.gyropad.android.gamepad-uinput")
-                .version(5)
+                .version(6)
                 .debuggable(true)
                 .daemon(false)
             args=current
-            status="Requesting Shizuku shell service…"
             bound=true
-            Shizuku.removeBinderDeadListener(binderDeadListener)
-            Shizuku.addBinderDeadListener(binderDeadListener)
-            handler.removeCallbacks(timeout)
-            handler.postDelayed(timeout,30_000L)
-            Log.i(TAG, "Binding Shizuku UserService: component=${current}, api=${Shizuku.getVersion()}, uid=${Shizuku.getUid()}")
-            Shizuku.bindUserService(current,connection)
-        } catch (t:Throwable) {
-            bound=false; remote=null; handler.removeCallbacks(timeout)
-            status="Shizuku bind failed: ${t.javaClass.simpleName}: ${t.message}"
+            status="Starting virtual Xbox controller through iAdb…"
+            Iadb.bindUserService(current,connection)
+        } catch(t:Throwable) {
+            bound=false;remote=null
+            status="iAdb UserService bind failed: ${t.javaClass.simpleName}: ${t.message}"
             Log.e(TAG,status,t)
         }
     }
 
     @Synchronized fun unbind() {
-        handler.removeCallbacks(timeout)
-        try { publishNeutral(); remote?.stopDevice() } catch (t:Throwable) { Log.w(TAG,"Stopping virtual pad",t) }
-        try { args?.let { if(bound) Shizuku.unbindUserService(it,connection,true) } } catch (t:Throwable) {
-            Log.w(TAG,"Unbind failed",t)
+        try { publishNeutral();remote?.stopDevice() } catch(t:Throwable) { Log.w(TAG,"Stopping virtual pad",t) }
+        try { args?.let { if(bound) Iadb.unbindUserService(it,connection,true) } } catch(t:Throwable) {
+            Log.w(TAG,"iAdb unbind failed",t)
         }
-        bound=false; remote=null; args=null
-        status="Disconnected"
+        bound=false;remote=null;args=null;status="Disconnected"
     }
 
     @Synchronized fun setButton(bit:Int,pressed:Boolean) {
-        buttonMask=if(pressed) buttonMask or bit else buttonMask and bit.inv(); publish()
+        buttonMask=if(pressed) buttonMask or bit else buttonMask and bit.inv();publish()
     }
-    @Synchronized fun setLeft(x:Float,y:Float) { lx=x.coerceIn(-1f,1f); ly=y.coerceIn(-1f,1f); publish() }
-    @Synchronized fun setRight(x:Float,y:Float) { rx=x.coerceIn(-1f,1f); ry=y.coerceIn(-1f,1f); publish() }
-    @Synchronized fun publishNeutral() { buttonMask=0; lx=0f; ly=0f; rx=0f; ry=0f; publish() }
+    @Synchronized fun setLeft(x:Float,y:Float) { lx=x.coerceIn(-1f,1f);ly=y.coerceIn(-1f,1f);publish() }
+    @Synchronized fun setRight(x:Float,y:Float) { rx=x.coerceIn(-1f,1f);ry=y.coerceIn(-1f,1f);publish() }
+    @Synchronized fun publishNeutral() { buttonMask=0;lx=0f;ly=0f;rx=0f;ry=0f;publish() }
     @Synchronized private fun publish() {
-        WirelessAdbBridge.sendState(buttonMask,lx,ly,rx,ry)
         try { remote?.sendState(buttonMask,lx,ly,rx,ry) }
         catch(t:Throwable) {
             status="Controller input channel failed: ${t.message}"
-            Log.e(TAG,status,t); remote=null
+            Log.e(TAG,status,t);remote=null
         }
     }
 }
