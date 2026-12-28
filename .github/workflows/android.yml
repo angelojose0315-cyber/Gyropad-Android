@@ -16,10 +16,11 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -60,6 +61,13 @@ jobs:
         run: |
           cat > source/GyropadAndroid/settings.gradle.kts <<'EOF'
           pluginManagement {
+              resolutionStrategy {
+                  eachPlugin {
+                      if (requested.id.id.startsWith("org.jetbrains.kotlin")) {
+                          useVersion("2.4.10")
+                      }
+                  }
+              }
               repositories {
                   google()
                   mavenCentral()
