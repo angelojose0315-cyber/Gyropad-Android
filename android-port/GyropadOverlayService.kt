@@ -926,15 +926,14 @@ class GyropadOverlayService : Service() {
         historyButtons.addView(historyButton("REDO") { redoLayout() }, LinearLayout.LayoutParams(0, -2, 1f))
         panel.addView(historyButtons)
 
-        // Keep the established editor workflow: choose a control above, then
-        // adjust its size, position and opacity with the sliders. Do not switch
-        // the live overlay into direct-touch drag mode from this panel.
+        // Preserve the superior glass editor and all slider-based fine tuning.
+        // The only workflow change is restoring the original direct-drag mode.
         editMode = false
         val editHint = TextView(this).apply {
-            text = "BUTTON EDITOR  ·  Select a control, then use the sliders to fine-tune its size, position and opacity. Your saved layout stays in place after reconnecting."
-            textSize = 12f
+            text = "DIRECT MOVE  ·  Tap MOVE CONTROLS, then drag any on-screen control into place. Use the sliders above for precise sizing and positioning."
+            textSize = 11f
             setTextColor(0xffb8c7d8.toInt())
-            setPadding(dp(12), dp(12), dp(12), dp(12))
+            setPadding(dp(12), dp(11), dp(12), dp(11))
             background = glass(14f, 0x332c3948)
         }
         panel.addView(editHint)
@@ -945,26 +944,32 @@ class GyropadOverlayService : Service() {
         fun editorAction(label: String, accent: Boolean = false, action: () -> Unit) =
             TextView(this).apply {
                 text = label
-                textSize = 12f
+                textSize = 11f
                 typeface = android.graphics.Typeface.DEFAULT_BOLD
                 setTextColor(if (accent) 0xff07131f.toInt() else Color.WHITE)
                 gravity = Gravity.CENTER
-                setPadding(dp(12), dp(13), dp(12), dp(13))
+                setPadding(dp(7), dp(14), dp(7), dp(14))
                 background = glass(13f, if (accent) 0xff8bd5ff.toInt() else 0xff293543.toInt())
                 setOnClickListener { action() }
             }
-        val save = editorAction("SAVE LAYOUT", true) {
+        val move = editorAction("MOVE CONTROLS", true) {
+            editMode = true
+            controls.values.forEach { it.alpha = .58f }
+            showEditSaveChip()
+        }
+        val save = editorAction("SAVE LAYOUT") {
             saveLayout()
             editMode = false
             controls.values.forEach { it.alpha = prefs.getFloat("${it.tag}_opacity", .30f) }
             closeLayoutEditor()
         }
-        val reset = editorAction("RESET LAYOUT") {
+        val reset = editorAction("RESET") {
             resetLayout()
             refresh()
         }
-        buttons.addView(save, LinearLayout.LayoutParams(0, -2, 1.35f).apply { rightMargin = dp(8) })
-        buttons.addView(reset, LinearLayout.LayoutParams(0, -2, 1f))
+        buttons.addView(move, LinearLayout.LayoutParams(0, -2, 1.2f).apply { rightMargin = dp(6) })
+        buttons.addView(save, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(6) })
+        buttons.addView(reset, LinearLayout.LayoutParams(0, -2, .72f))
         panel.addView(buttons)
         val scroller = ScrollView(this).apply {
             isFillViewport = true
