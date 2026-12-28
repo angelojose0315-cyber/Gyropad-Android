@@ -196,6 +196,8 @@ class LayoutEditorActivity : Activity() {
         addAimSlider(settings, "PRECISION / TRACKING CURVE", "aim_precision_curve", .80f, 1.60f, .98f)
         addAimSlider(settings, "FLICK STRENGTH", "aim_flick_strength", 1.00f, 3.50f, 1.45f)
         addAimSlider(settings, "FLICK ACTIVATION THRESHOLD", "aim_flick_threshold", .05f, .50f, .16f)
+        addAimSlider(settings, "LEFT STICK DEAD ZONE", "left_stick_deadzone", 0f, .30f, .12f)
+        addIntAimSlider(settings, "AIM RECENTER DELAY (MS)", "aim_recenter_delay_ms", 20, 150, 38)
         root.addView(settings, LinearLayout.LayoutParams(-1, -2).apply {
             bottomMargin = dp(10)
         })
@@ -258,6 +260,24 @@ class LayoutEditorActivity : Activity() {
         parent.addView(slider)
     }
 
+    private fun addIntAimSlider(parent: LinearLayout, title: String, key: String,
+                                minValue: Int, maxValue: Int, defaultValue: Int) {
+        val valueLabel = TextView(this).apply {
+            text = "$title  ·  ${prefs.getInt(key, defaultValue)}"
+            textSize = 9f; setTextColor(0xffaab8c7.toInt()); setPadding(0, dp(5), 0, 0)
+        }
+        parent.addView(valueLabel)
+        val slider = SeekBar(this).apply {
+            max = maxValue - minValue
+            progress = prefs.getInt(key, defaultValue).coerceIn(minValue, maxValue) - minValue
+        }
+        slider.setOnSeekBarChangeListener(listener { progress ->
+            val value = minValue + progress
+            prefs.edit().putInt(key, value).apply()
+            valueLabel.text = "$title  ·  $value"
+        })
+        parent.addView(slider)
+    }
     private fun action(label: String, primary: Boolean, callback: () -> Unit) = TextView(this).apply {
         text = label; gravity = Gravity.CENTER; textSize = 11f
         typeface = Typeface.DEFAULT_BOLD
