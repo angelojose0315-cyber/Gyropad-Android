@@ -363,7 +363,9 @@ class GyropadOverlayService : Service() {
         val magnitude = kotlin.math.abs(raw)
         if (magnitude < .0008f) return 0f
         val precise = magnitude.coerceIn(0f, 1f).pow(curve.coerceIn(.80f, 1.60f))
-        val flickAmount = ((sampleDistance - 5f) / 32f).coerceIn(0f, 1f)
+        val threshold = prefs.getFloat("aim_flick_threshold", .16f).coerceIn(.05f, .50f)
+        val flickAmount = ((sampleDistance - (threshold * 100f)) /
+            (32f - threshold * 100f).coerceAtLeast(1f)).coerceIn(0f, 1f)
         val boost = 1f + (flickStrength.coerceIn(1f, 3.5f) - 1f) * flickAmount
         return kotlin.math.sign(raw) * (precise * boost).coerceIn(0f, 1f)
     }
