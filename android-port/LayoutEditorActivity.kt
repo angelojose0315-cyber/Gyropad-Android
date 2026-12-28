@@ -210,11 +210,11 @@ class LayoutEditorActivity : Activity() {
         refreshAimModeLabel()
         advancedPanel.addView(aimModeButton, LinearLayout.LayoutParams(-1, dp(38)).apply { bottomMargin = dp(4) })
         addAimSlider(advancedPanel, "HORIZONTAL SENSITIVITY", "aim_sensitivity_x", .10f, 3.00f, .86f)
-        addAimSlider(settings, "VERTICAL SENSITIVITY", "aim_sensitivity_y", .10f, 3.00f, .76f)
-        addAimSlider(settings, "PRECISION / TRACKING CURVE", "aim_precision_curve", .80f, 1.60f, .98f)
-        addAimSlider(settings, "FLICK STRENGTH", "aim_flick_strength", 1.00f, 3.50f, 1.45f)
-        addAimSlider(settings, "FLICK ACTIVATION THRESHOLD", "aim_flick_threshold", .05f, .50f, .16f)
-        addAimSlider(settings, "LEFT STICK DEAD ZONE", "left_stick_deadzone", 0f, .30f, .12f)
+        addAimSlider(advancedPanel, "VERTICAL SENSITIVITY", "aim_sensitivity_y", .10f, 3.00f, .76f)
+        addAimSlider(advancedPanel, "PRECISION / TRACKING CURVE", "aim_precision_curve", .80f, 1.60f, .98f)
+        addAimSlider(advancedPanel, "FLICK STRENGTH", "aim_flick_strength", 1.00f, 3.50f, 1.45f)
+        addAimSlider(advancedPanel, "FLICK ACTIVATION THRESHOLD", "aim_flick_threshold", .05f, .50f, .16f)
+        addAimSlider(advancedPanel, "LEFT STICK DEAD ZONE", "left_stick_deadzone", 0f, .30f, .12f)
         addIntAimSlider(advancedPanel, "AIM RECENTER DELAY (MS)", "aim_recenter_delay_ms", 20, 150, 38)
         val settingsScroll = ScrollView(this).apply {
             isFillViewport = false
@@ -237,11 +237,6 @@ class LayoutEditorActivity : Activity() {
         settings.addView(advancedToggle, LinearLayout.LayoutParams(-1, dp(36)).apply {
             topMargin = dp(6)
         })
-        val settingsScroll = ScrollView(this).apply {
-            isFillViewport = false
-            clipToPadding = false
-            addView(advancedScroll)
-        }
         root.addView(settings)
         root.addView(advancedScroll, LinearLayout.LayoutParams(-1, dp(150)).apply {
             bottomMargin = dp(6)
