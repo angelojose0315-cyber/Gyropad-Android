@@ -89,6 +89,7 @@ class GyropadOverlayService : Service() {
             val lp = params(placement(key))
             try { wm.updateViewLayout(view, lp) } catch (_: IllegalArgumentException) {}
             view.alpha = prefs.getFloat("${key}_opacity", .30f).coerceIn(.10f, 1f)
+            applyControlRoundness(key, view)
         }
         updateAimAppearance()
     }
@@ -164,6 +165,20 @@ class GyropadOverlayService : Service() {
         y = p.y.roundToInt().coerceIn(0, max(0, screenHeight() - height))
     }
 
+    private fun applyControlRoundness(key: String, view: View) {
+        if (key == "LEFT_STICK") {
+            (view.background as? GradientDrawable)?.shape = GradientDrawable.OVAL
+            return
+        }
+        val drawable = view.background as? GradientDrawable ?: return
+        val fraction = prefs.getInt("${key}_roundness", 50).coerceIn(0, 100) / 100f
+        val width = (view.layoutParams?.width ?: dp(60)).coerceAtLeast(0)
+        val height = (view.layoutParams?.height ?: dp(60)).coerceAtLeast(0)
+        drawable.shape = GradientDrawable.RECTANGLE
+        drawable.cornerRadius = min(width, height) * .5f * fraction
+        view.invalidate()
+    }
+
     private fun glass(round: Float = 18f, fill: Int = 0x553c4654): GradientDrawable =
         GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
@@ -181,6 +196,7 @@ class GyropadOverlayService : Service() {
         controls[key] = view
         val lp = params(p)
         wm.addView(view, lp)
+        applyControlRoundness(key, view)
         views.add(view)
     }
 
@@ -523,7 +539,7 @@ class GyropadOverlayService : Service() {
             aimKnob?.visibility = View.VISIBLE
             aimKnob?.translationX = 0f; aimKnob?.translationY = 0f
         } else {
-            aim.background = glass(28f, 0x333c4654)
+            aim.background = glass(prefs.getInt("AIM_roundness", 50) * .30f, 0x333c4654)
             label.text = "AIM  •  SWIPE"
             label.textSize = 12f
             label.alpha = 1f
@@ -542,7 +558,8 @@ class GyropadOverlayService : Service() {
         textSize = if (dpad) 23f else if (label.length > 1) 11f else 18f
         gravity = Gravity.CENTER
         setTextColor(Color.WHITE)
-        background = if (dpad) glass(12f, 0x443c4654) else glass(50f, 0x553c4654)
+        background = glass(prefs.getInt("${label}_roundness", 50) * .30f,
+            if (dpad) 0x443c4654 else 0x553c4654)
     }
 
     private fun toggleControls() {
