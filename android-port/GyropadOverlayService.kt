@@ -16,6 +16,8 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.ArrayAdapter
+import android.widget.EditText
+import org.json.JSONObject
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.SeekBar
@@ -526,6 +528,132 @@ class GyropadOverlayService : Service() {
         addAimPreference(panel, "Tracking / micro-aim response", "aim_precision_curve", .80f, 1.60f, 80, .98f)
         addAimPreference(panel, "Flick strength / boost", "aim_flick_strength", 1.00f, 2.20f, 50, 1.45f)
         addAimPreference(panel, "Flick activation threshold", "aim_flick_threshold", .05f, .50f, 45, .14f)
+
+        // Named profiles preserve the complete native layout and aim calibration.
+        val profileHeading = TextView(this).apply {
+            text = "CONTROLLER PROFILES"
+            setTextColor(Color.WHITE); textSize = 13f
+            setPadding(0, dp(14), 0, dp(4))
+        }
+        panel.addView(profileHeading)
+        val profileNames = mutableListOf("Default")
+        val profileSpinner = Spinner(this)
+        val profileAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, profileNames)
+        profileSpinner.adapter = profileAdapter
+        panel.addView(profileSpinner)
+        val profileNameInput = EditText(this).apply {
+            hint = "Name this profile"
+            setSingleLine(true)
+            setTextColor(Color.WHITE)
+            setHintTextColor(0xffaaaaaa.toInt())
+        }
+        panel.addView(profileNameInput)
+        fun storedProfiles(): JSONObject = try {
+            JSONObject(prefs.getString("profiles", "{}") ?: "{}")
+        } catch (_: Exception) { JSONObject() }
+        fun refreshProfileList(select: String = prefs.getString("active_profile", "Default") ?: "Default") {
+            profileNames.clear()
+            profileNames.add("Default")
+            val profiles = storedProfiles()
+            val iterator = profiles.keys()
+            while (iterator.hasNext()) profileNames.add(iterator.next())
+            profileAdapter.notifyDataSetChanged()
+            profileSpinner.setSelection(profileNames.indexOf(select).coerceAtLeast(0))
+        }
+        var changingProfile = false
+        profileSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (changingProfile) return
+                val name = profileNames.getOrNull(position) ?: "Default"
+                val profiles = storedProfiles()
+                if (name == "Default") {
+                    val savedProfiles = profiles.toString()
+                    resetLayout()
+                    prefs.edit().putString("profiles", savedProfiles).putString("active_profile", "Default").apply()
+                } else {
+                    val snapshot = profiles.optJSONObject(name) ?: return
+                    val editPrefs = prefs.edit()
+                    val keys = snapshot.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        val value = snapshot.opt(key)
+                        when (value) {
+                            is Boolean -> editPrefs.putBoolean(key, value)
+                            is Int -> editPrefs.putInt(key, value)
+                            is Long -> editPrefs.putLong(key, value)
+                            is Number -> editPrefs.putFloat(key, value.toFloat())
+                            is String -> editPrefs.putString(key, value)
+                        }
+                    }
+                    editPrefs.putString("profiles", profiles.toString()).putString("active_profile", name).apply()
+                    controls.forEach { (key, control) ->
+                        control.alpha = prefs.getFloat("${key}_opacity", .30f)
+                        try { wm.updateViewLayout(control, params(placement(key))) } catch (_: Exception) {}
+                    }
+                }
+            }
+        }
+        val profileActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun profileAction(label: String, action: () -> Unit) = TextView(this).apply {
+            text = label; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            setPadding(dp(8), dp(12), dp(8), dp(12))
+            background = glass(10f, 0x55404b5a)
+            setOnClickListener { action() }
+        }
+        profileActions.addView(profileAction("SAVE PROFILE") {
+            val name = profileNameInput.text.toString().trim().take(32)
+            if (name.isBlank() || name == "Default") {
+                profileNameInput.error = "Choose a profile name"
+            } else {
+                val snapshot = JSONObject()
+                prefs.all.forEach { (key, value) ->
+                    if (key != "profiles" && key != "active_profile") snapshot.put(key, value)
+                }
+                val profiles = storedProfiles().put(name, snapshot)
+                prefs.edit().putString("profiles", profiles.toString()).putString("active_profile", name).apply()
+                refreshProfileList(name)
+            }
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        profileActions.addView(profileAction("DELETE") {
+            val name = profileNames.getOrNull(profileSpinner.selectedItemPosition) ?: "Default"
+            if (name != "Default") {
+                val profiles = storedProfiles()
+                profiles.remove(name)
+                val savedProfiles = profiles.toString()
+                resetLayout()
+                prefs.edit().putString("profiles", savedProfiles).putString("active_profile", "Default").apply()
+                refreshProfileList("Default")
+            }
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        panel.addView(profileActions)
+        refreshProfileList()
+
+        val diagnosticsHeading = TextView(this).apply {
+            text = "LIVE INPUT DIAGNOSTICS"
+            setTextColor(Color.WHITE); textSize = 13f
+            setPadding(0, dp(12), 0, dp(4))
+        }
+        panel.addView(diagnosticsHeading)
+        val diagnostics = TextView(this).apply {
+            setTextColor(0xffb9f5d0.toInt()); textSize = 11f
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            background = glass(8f, 0x66303030)
+            text = "Controller: ${GamepadBridge.status}\\nAim pointer: idle\\nLeft stick: idle\\nButtons held: 0"
+        }
+        val diagnosticsToggle = TextView(this).apply {
+            text = "REFRESH DIAGNOSTICS"
+            setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            setPadding(dp(8), dp(10), dp(8), dp(10))
+            setOnClickListener {
+                val held = activeButtonPointers.values.sumOf { it.size }
+                text = "REFRESH DIAGNOSTICS"
+                diagnostics.text = "Controller: ${GamepadBridge.status}\\nAim pointer: ${if (aimPointer >= 0) "active" else "idle"}\\nLeft stick: ${if (stickPointer >= 0) "active" else "idle"}\\nButtons held: $held\\nProfile: ${prefs.getString("active_profile", "Default")}"
+            }
+        }
+        panel.addView(diagnostics)
+        panel.addView(diagnosticsToggle)
+
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         lateinit var dialog: AlertDialog
         val edit = TextView(this).apply {
