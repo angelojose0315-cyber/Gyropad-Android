@@ -64,7 +64,7 @@ class LayoutEditorActivity : Activity() {
         "L3" to Placement(.045f,.79f,.045f,.09f)
     )
     private var selectedKey = "AIM"
-    private lateinit var aimSettingsScroll: ScrollView
+    private lateinit var advancedAimPanel: LinearLayout
     private lateinit var aimSettingsToggle: TextView
     private var suppressSlider = false
     private var previewWidth = 1
@@ -235,11 +235,13 @@ class LayoutEditorActivity : Activity() {
         opacityBar = SeekBar(this).apply { max = 100; progress = 30 }
         styleSection.addView(opacityBar)
 
-        val advancedPanel = LinearLayout(this).apply {
+        advancedAimPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
             setPadding(dp(12), dp(8), dp(12), dp(8))
             background = card(0xff101a25.toInt())
         }
+        val advancedPanel = advancedAimPanel
         advancedPanel.addView(TextView(this).apply {
             text = "ADVANCED TOUCHPAD AIMING"
             textSize = 10f; typeface = Typeface.DEFAULT_BOLD
@@ -264,15 +266,9 @@ class LayoutEditorActivity : Activity() {
         addAimSlider(advancedPanel, "LEFT STICK DEAD ZONE", "left_stick_deadzone", 0f, .30f, .12f)
         addIntAimSlider(advancedPanel, "AIM RECENTER DELAY (MS)", "aim_recenter_delay_ms", 20, 150, 38)
         aimSettingsToggle = action("AIM SETTINGS  ▾", false) { }
-        aimSettingsScroll = ScrollView(this).apply {
-            visibility = View.GONE
-            isFillViewport = false
-            clipToPadding = false
-            addView(advancedPanel)
-        }
         aimSettingsToggle.setOnClickListener {
-            val opening = aimSettingsScroll.visibility != View.VISIBLE
-            aimSettingsScroll.visibility = if (opening) View.VISIBLE else View.GONE
+            val opening = advancedAimPanel.visibility != View.VISIBLE
+            advancedAimPanel.visibility = if (opening) View.VISIBLE else View.GONE
             aimSettingsToggle.text = if (opening) "AIM SETTINGS  ▴" else "AIM SETTINGS  ▾"
         }
         aimSection.addView(aimSettingsToggle, LinearLayout.LayoutParams(-1, dp(32)).apply {
@@ -283,7 +279,7 @@ class LayoutEditorActivity : Activity() {
         settings.addView(aimSection)
         selectEditorTab(0)
         panelContent.addView(settings)
-        aimSection.addView(aimSettingsScroll, LinearLayout.LayoutParams(-1, dp(104)).apply { bottomMargin = dp(2) })
+        aimSection.addView(advancedAimPanel, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(2) })
 
 
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -542,7 +538,7 @@ class LayoutEditorActivity : Activity() {
     private fun select(key: String, revealAimSettings: Boolean = false) {
         selectedKey = key
         if (key == "AIM" && revealAimSettings) {
-            aimSettingsScroll.visibility = View.VISIBLE
+            advancedAimPanel.visibility = View.VISIBLE
             aimSettingsToggle.text = "AIM SETTINGS  ▴"
         }
         controlViews.forEach { (id, view) ->
