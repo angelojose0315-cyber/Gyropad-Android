@@ -549,7 +549,7 @@ class LayoutEditorActivity : Activity() {
 
     private fun finishAndRestore(saved: Boolean) {
         val resume = intent.getBooleanExtra(EXTRA_RESUME_OVERLAY, false)
-        if (resume) startService(Intent(this, GyropadOverlayService::class.java))
+        if (resume) startService(Intent(this, GyropadOverlayService::class.java).setAction(GyropadOverlayService.ACTION_RELOAD_LAYOUT))
         setResult(if (saved) RESULT_OK else RESULT_CANCELED)
         finish()
     }
