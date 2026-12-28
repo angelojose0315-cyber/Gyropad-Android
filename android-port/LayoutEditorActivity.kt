@@ -159,6 +159,13 @@ class LayoutEditorActivity : Activity() {
             setOnClickListener { finishAndRestore(false) }
         }, LinearLayout.LayoutParams(dp(34), dp(34)))
         editorPanel.addView(header)
+        val panelContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val panelScroll = ScrollView(this).apply {
+            isFillViewport = false
+            clipToPadding = false
+            addView(panelContent)
+        }
+        editorPanel.addView(panelScroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
         preview = FrameLayout(this).apply {
             background = card(0xff111c29.toInt(), 0x557edbff)
@@ -275,7 +282,7 @@ class LayoutEditorActivity : Activity() {
         settings.addView(styleSection)
         settings.addView(aimSection)
         selectEditorTab(0)
-        editorPanel.addView(settings)
+        panelContent.addView(settings)
         aimSection.addView(aimSettingsScroll, LinearLayout.LayoutParams(-1, dp(104)).apply { bottomMargin = dp(2) })
 
 
@@ -303,8 +310,8 @@ class LayoutEditorActivity : Activity() {
         editTools.addView(lockButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply { rightMargin = dp(4) })
         editTools.addView(action("UNDO", false) { undo() }, LinearLayout.LayoutParams(0, dp(40), 1f).apply { rightMargin = dp(4) })
         editTools.addView(action("REDO", false) { redo() }, LinearLayout.LayoutParams(0, dp(40), 1f))
-        editorPanel.addView(editTools, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
-        editorPanel.addView(actions)
+        panelContent.addView(editTools, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+        panelContent.addView(actions)
         val grip = TextView(this).apply {
             text = "━━━━   EDIT CONTROLS   ━━━━"
             gravity = Gravity.CENTER
@@ -316,8 +323,10 @@ class LayoutEditorActivity : Activity() {
         editorPanel.addView(grip, 0, LinearLayout.LayoutParams(-1, dp(34)))
         val landscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
         val screenWidth = resources.displayMetrics.widthPixels
-        val panelWidth = (screenWidth * if (landscape) .48f else .76f).roundToInt()
-        root.addView(editorPanel, FrameLayout.LayoutParams(panelWidth, -2, Gravity.BOTTOM or Gravity.START))
+        val screenHeight = resources.displayMetrics.heightPixels
+        val panelWidth = (screenWidth * if (landscape) .50f else .76f).roundToInt()
+        val panelHeight = (screenHeight * if (landscape) .50f else .34f).roundToInt()
+        root.addView(editorPanel, FrameLayout.LayoutParams(panelWidth, panelHeight, Gravity.BOTTOM or Gravity.START))
         setContentView(root)
         var panelExpanded = false
         fun setPanelExpanded(expanded: Boolean) {
