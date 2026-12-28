@@ -36,7 +36,13 @@ class ProfileAutoSwitchService : AccessibilityService() {
                 }
             }
             if (!edit.commit()) Log.e("TouchpadProfiles", "Could not apply profile $profileName")
-            else Log.i("TouchpadProfiles", "Applied $profileName for $packageName")
+            else {
+                Log.i("TouchpadProfiles", "Applied $profileName for $packageName")
+                runCatching {
+                    startService(android.content.Intent(this, GyropadOverlayService::class.java)
+                        .setAction(GyropadOverlayService.ACTION_RELOAD_LAYOUT))
+                }.onFailure { Log.w("TouchpadProfiles", "Could not refresh running overlay", it) }
+            }
         } catch (t: Throwable) {
             Log.e("TouchpadProfiles", "Automatic profile switch failed", t)
         }
