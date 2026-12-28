@@ -63,7 +63,15 @@ jobs:
           p = Path("source/GyropadAndroid/settings.gradle.kts")
           s = p.read_text()
           if "https://jitpack.io" not in s:
-              s = s.replace("repositories {", "repositories {\n        maven { url = uri(\"https://jitpack.io\") }")
+              marker = "dependencyResolutionManagement {"
+              start = s.find(marker)
+              if start < 0:
+                  raise SystemExit("dependencyResolutionManagement block missing")
+              pos = s.find("repositories {", start)
+              if pos < 0:
+                  raise SystemExit("dependency repositories block missing")
+              pos += len("repositories {")
+              s = s[:pos] + '\n        maven { url = uri("https://jitpack.io") }' + s[pos:]
           p.write_text(s)
           print(s)
           PY
