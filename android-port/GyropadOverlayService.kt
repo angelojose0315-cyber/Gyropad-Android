@@ -103,8 +103,11 @@ class GyropadOverlayService : Service() {
         inputHandler.removeCallbacks(aimRecenter)
         aimPointer = -1; stickPointer = -1
         GamepadBridge.publishNeutral()
-        // Preserve current normalized placements and re-clamp them to the new orientation bounds.
-        saveLayout()
+        // Layout coordinates are already stored as normalized screen fractions.
+        // Never save the old WindowManager pixel positions during rotation: those
+        // pixels belong to the previous orientation and would corrupt the saved
+        // landscape layout when divided by the new screen dimensions.
+        // Recompute every control from its saved normalized placement instead.
         controls.forEach { (key, view) ->
             val lp = params(placement(key))
             try { wm.updateViewLayout(view, lp) } catch (_: IllegalArgumentException) {}
