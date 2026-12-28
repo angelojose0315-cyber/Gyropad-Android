@@ -47,7 +47,7 @@ jobs:
           cp android-port/GyropadOverlayService.kt "$APP/src/main/java/com/gyropad/android/GyropadOverlayService.kt"
           cp android-port/MainActivity.kt "$APP/src/main/java/com/gyropad/android/MainActivity.kt"
           cp android-port/GamepadBridge.kt "$APP/src/main/java/com/gyropad/android/GamepadBridge.kt"
-          cp android-port/GamepadUserService.kt "$APP/src/main/java/com/gyropad/android/GamepadUserService.kt"
+          cp android-port/GamepadUserService.java "$APP/src/main/java/com/gyropad/android/GamepadUserService.java"
           cp android-port/IGamepadService.aidl "$APP/src/main/aidl/com/gyropad/android/IGamepadService.aidl"
           cp android-port/native/CMakeLists.txt "$APP/src/main/cpp/CMakeLists.txt"
           cp android-port/native/gamepad_uinput.cpp "$APP/src/main/cpp/gamepad_uinput.cpp"
