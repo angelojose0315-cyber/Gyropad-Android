@@ -116,7 +116,7 @@ object GamepadBridge {
             val current=Shizuku.UserServiceArgs(ComponentName(context,GamepadUserService::class.java))
                 .processNameSuffix("gamepad")
                 .tag("com.gyropad.android.gamepad-uinput")
-                .version(4)
+                .version(5)
                 .debuggable(true)
                 .daemon(false)
             args=current
