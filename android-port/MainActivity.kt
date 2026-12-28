@@ -148,6 +148,9 @@ class MainActivity : Activity() {
         content.addView(sectionLabel("GAME PROFILES"))
         content.addView(actionButton("SAVE CURRENT AS PROFILE", "Save layout and aiming calibration") { saveProfileDialog() })
         content.addView(actionButton("LOAD PROFILE", "Apply a saved game configuration") { loadProfileDialog() })
+        content.addView(actionButton("ENABLE AUTO PROFILE SWITCHING", "Open Android Accessibility settings to enable app-aware profiles") {
+            startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        })
         content.addView(actionButton("SAVE GEFORCE NOW PROFILE", "Save the current configuration as your GFN profile") {
             try { saveProfile("GeForce NOW"); statusText.text = "GeForce NOW profile saved." }
             catch (t: Throwable) { statusText.text = t.message ?: "Profile save failed." }
@@ -301,12 +304,26 @@ class MainActivity : Activity() {
     }
 
     private fun saveProfileDialog() {
-        val field = EditText(this).apply { hint = "Profile name" }
-        AlertDialog.Builder(this).setTitle("Save game profile").setView(field)
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
+        val name = EditText(this).apply { hint = "Profile name" }
+        val packageName = EditText(this).apply { hint = "Optional game app package name" }
+        panel.addView(name)
+        panel.addView(packageName)
+        AlertDialog.Builder(this).setTitle("Save game profile").setView(panel)
+            .setMessage("Add the exact Android package name to enable automatic switching when that app opens.")
             .setNegativeButton("CANCEL", null)
             .setPositiveButton("SAVE") { _, _ ->
-                try { saveProfile(field.text.toString()); statusText.text = "Profile saved." }
-                catch (t: Throwable) { statusText.text = t.message ?: "Profile save failed." }
+                try {
+                    val profileName = name.text.toString().trim()
+                    saveProfile(profileName)
+                    val packageId = packageName.text.toString().trim()
+                    if (packageId.isNotBlank()) {
+                        val map = JSONObject(layoutPrefs.getString("profile_package_map", "{}") ?: "{}")
+                        map.put(packageId, profileName)
+                        layoutPrefs.edit().putString("profile_package_map", map.toString()).apply()
+                    }
+                    statusText.text = "Profile saved."
+                } catch (t: Throwable) { statusText.text = t.message ?: "Profile save failed." }
             }.show()
     }
 
