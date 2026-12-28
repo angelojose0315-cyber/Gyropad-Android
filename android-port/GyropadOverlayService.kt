@@ -292,9 +292,7 @@ class GyropadOverlayService : Service() {
                                 val distance = kotlin.math.sqrt(
                                     pendingAimDx * pendingAimDx + pendingAimDy * pendingAimDy
                                 )
-                                if (distance < 1.4f) {
-                                    GamepadBridge.setRight(0f, 0f)
-                                } else {
+                                if (distance >= 0.55f) {
                                     val moveX = pendingAimDx
                                     val moveY = pendingAimDy
                                     pendingAimDx = 0f
@@ -311,7 +309,7 @@ class GyropadOverlayService : Service() {
                                     )
                                 }
                                 inputHandler.removeCallbacks(aimRecenter)
-                                inputHandler.postDelayed(aimRecenter, prefs.getInt("aim_recenter_delay_ms", 38).coerceIn(20, 150).toLong())
+                                inputHandler.postDelayed(aimRecenter, prefs.getInt("aim_recenter_delay_ms", 72).coerceIn(35, 180).toLong())
                             }
                             aimLastX = x; aimLastY = y; aimLastTime = e.eventTime
                         }
@@ -423,9 +421,9 @@ class GyropadOverlayService : Service() {
     private fun aimAxis(delta: Float, sensitivity: Float, curve: Float,
                         flickStrength: Float, sampleDistance: Float): Float {
         // Normalize touch response so small high-frequency samples remain useful.
-        val raw = delta * sensitivity / 12f
+        val raw = delta * sensitivity / 9.5f
         val magnitude = kotlin.math.abs(raw)
-        if (magnitude < .0008f) return 0f
+        if (magnitude < .00035f) return 0f
         val precise = magnitude.coerceIn(0f, 1f).pow(curve.coerceIn(.80f, 1.60f))
         val threshold = prefs.getFloat("aim_flick_threshold", .16f).coerceIn(.05f, .50f)
         val flickAmount = ((sampleDistance - (threshold * 100f)) /
@@ -587,13 +585,44 @@ class GyropadOverlayService : Service() {
         }
     }
 
+    private fun buttonTint(key: String): Int = when (key) {
+        "A" -> 0xff65e69a.toInt()
+        "B" -> 0xffff7777.toInt()
+        "X" -> 0xff75baff.toInt()
+        "Y" -> 0xffffd36e.toInt()
+        "LB", "RB" -> 0xffa9dcff.toInt()
+        "LT", "RT" -> 0xffffc98b.toInt()
+        "SELECT", "START" -> 0xffe5edf7.toInt()
+        "L3", "R3" -> 0xffb8d9f2.toInt()
+        else -> 0xffeaf4ff.toInt()
+    }
+
+    private fun buttonDescription(key: String): String = when (key) {
+        "A" -> "A button"; "B" -> "B button"; "X" -> "X button"; "Y" -> "Y button"
+        "LB" -> "Left bumper"; "RB" -> "Right bumper"
+        "LT" -> "Left trigger"; "RT" -> "Right trigger"
+        "SELECT" -> "View or select button"; "START" -> "Menu or start button"
+        "L3" -> "Left stick click"; "R3" -> "Right stick click"
+        "UP" -> "D-pad up"; "DOWN" -> "D-pad down"
+        "LEFT" -> "D-pad left"; "RIGHT" -> "D-pad right"
+        else -> key
+    }
+
     private fun buttonView(label: String, dpad: Boolean, key: String = label): View = TextView(this).apply {
         text = label
-        textSize = if (dpad) 23f else if (label.length > 1) 11f else 18f
+        textSize = if (dpad) 25f else if (label.length > 1) 11f else 19f
+        typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
         gravity = Gravity.CENTER
-        setTextColor(Color.WHITE)
+        setTextColor(buttonTint(key))
         background = glass(prefs.getInt("${key}_roundness", 50) * .30f,
-            if (dpad) 0x443c4654 else 0x553c4654)
+            when (key) {
+                "A", "B", "X", "Y" -> 0x66505b68
+                "LB", "RB", "LT", "RT" -> 0x554b6274
+                else -> 0x553c4654
+            })
+        elevation = dp(3).toFloat()
+        contentDescription = buttonDescription(key)
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
     }
 
     private fun toggleControls() {
