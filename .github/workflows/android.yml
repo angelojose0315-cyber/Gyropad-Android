@@ -35,13 +35,24 @@ jobs:
         run: yes | sdkmanager --licenses
 
       - name: Install Android SDK components
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.0.12077973" "cmake;3.22.1"
 
       - name: Extract Gyropad project
         run: unzip -q GyropadAndroid_Source.zip -d source
 
-      - name: Apply Glass-style overlay source
-        run: cp android-port/GyropadOverlayService.kt source/GyropadAndroid/app/src/main/java/com/gyropad/android/GyropadOverlayService.kt
+      - name: Install native Gamepad Android sources
+        run: |
+          APP=source/GyropadAndroid/app
+          mkdir -p "$APP/src/main/java/com/gyropad/android" "$APP/src/main/aidl/com/gyropad/android" "$APP/src/main/cpp"
+          cp android-port/GyropadOverlayService.kt "$APP/src/main/java/com/gyropad/android/GyropadOverlayService.kt"
+          cp android-port/MainActivity.kt "$APP/src/main/java/com/gyropad/android/MainActivity.kt"
+          cp android-port/GamepadBridge.kt "$APP/src/main/java/com/gyropad/android/GamepadBridge.kt"
+          cp android-port/GamepadUserService.kt "$APP/src/main/java/com/gyropad/android/GamepadUserService.kt"
+          cp android-port/IGamepadService.aidl "$APP/src/main/aidl/com/gyropad/android/IGamepadService.aidl"
+          cp android-port/native/CMakeLists.txt "$APP/src/main/cpp/CMakeLists.txt"
+          cp android-port/native/gamepad_uinput.cpp "$APP/src/main/cpp/gamepad_uinput.cpp"
+          cp android-port/app-build.gradle.kts "$APP/build.gradle.kts"
+          cp android-port/AndroidManifest.xml "$APP/src/main/AndroidManifest.xml"
 
       - name: Configure Java and Kotlin JVM targets
         run: |
