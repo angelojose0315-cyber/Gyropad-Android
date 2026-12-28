@@ -556,10 +556,10 @@ class GyropadOverlayService : Service() {
                     inputHandler.removeCallbacks(longPress)
                     v.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(120).start()
                     if (event.actionMasked == MotionEvent.ACTION_UP && !bubbleMoved && !longPressTriggered) {
-                        try { showLayoutEditor() } catch (error: RuntimeException) {
-                            android.util.Log.e("TouchpadOverlay", "Unable to open customization panel from floating button tap", error)
-                            editorView = null
-                        }
+                        // A normal tap keeps the original first-build behavior:
+                        // toggle the controller overlay on/off. Long-press is reserved
+                        // exclusively for opening the customization screen.
+                        toggleControls()
                     }
                     true
                 }
@@ -1019,92 +1019,30 @@ class GyropadOverlayService : Service() {
         // Replace the original title row with a compact draggable header.
         panel.removeView(title)
         panel.addView(header, 0)
+        // Use a fixed full-screen editor surface rather than a movable/resizable
+        // floating customization window. The controller controls remain underneath.
         val editorRoot = FrameLayout(this).apply {
-            background = glass(22f, 0xf2171b22.toInt())
+            setBackgroundColor(0xf20b1018.toInt())
             addView(scroller, FrameLayout.LayoutParams(-1, -1))
             elevation = dp(24).toFloat()
         }
         val panelLp = WindowManager.LayoutParams(
-            prefs.getInt("editor_width", min((screenWidth() * .92f).roundToInt(), dp(620))).coerceIn(dp(260), screenWidth()),
-            prefs.getInt("editor_height", (screenHeight() * .72f).roundToInt()).coerceIn(dp(220), screenHeight()),
+            screenWidth(),
+            screenHeight(),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.LEFT
-            x = prefs.getInt("editor_x", max(0, (screenWidth() - this.width) / 2)).coerceIn(0, max(0, screenWidth() - this.width))
-            y = prefs.getInt("editor_y", dp(24)).coerceIn(0, max(0, screenHeight() - this.height))
+            x = 0
+            y = 0
         }
         editorView?.let { try { wm.removeView(it) } catch (_: Exception) {} }
-        val resizeGrip = TextView(this).apply {
-            text = "◢"
-            textSize = 19f
-            gravity = Gravity.CENTER
-            setTextColor(0xffb8dfff.toInt())
-            background = glass(10f, 0xee26384a.toInt())
-            contentDescription = "Resize customization panel"
-        }
-        editorRoot.addView(resizeGrip, FrameLayout.LayoutParams(dp(38), dp(38), Gravity.BOTTOM or Gravity.RIGHT))
-        // Mark the editor as opening before attaching it. This prevents a second
-        // floating-button event from racing the WindowManager attachment and also
-        // lets the catch block reliably remove a partially attached editor.
         editorView = editorRoot
-        android.util.Log.i("TouchpadOverlay", "Opening customization editor")
+        android.util.Log.i("TouchpadOverlay", "Opening full-screen customization editor")
         wm.addView(editorRoot, panelLp)
-        android.util.Log.i("TouchpadOverlay", "Customization editor attached")
-        var panelDragX = 0f; var panelDragY = 0f
-        var panelOriginX = panelLp.x; var panelOriginY = panelLp.y
-        header.setOnTouchListener { _, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    panelDragX = event.rawX; panelDragY = event.rawY
-                    val current = editorRoot.layoutParams as WindowManager.LayoutParams
-                    panelOriginX = current.x; panelOriginY = current.y
-                    true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val attrs = editorRoot.layoutParams as WindowManager.LayoutParams
-                    attrs.x = (panelOriginX + (event.rawX - panelDragX).roundToInt()).coerceIn(0, max(0, screenWidth() - attrs.width))
-                    attrs.y = (panelOriginY + (event.rawY - panelDragY).roundToInt()).coerceIn(0, max(0, screenHeight() - attrs.height))
-                    wm.updateViewLayout(editorRoot, attrs)
-                    true
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    val attrs = editorRoot.layoutParams as WindowManager.LayoutParams
-                    prefs.edit().putInt("editor_x", attrs.x).putInt("editor_y", attrs.y).commit()
-                    true
-                }
-                else -> true
-            }
-        }
-        var resizeStartX = 0f; var resizeStartY = 0f
-        var resizeStartWidth = panelLp.width; var resizeStartHeight = panelLp.height
-        resizeGrip.setOnTouchListener { _, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    resizeStartX = event.rawX; resizeStartY = event.rawY
-                    val attrs = editorRoot.layoutParams as WindowManager.LayoutParams
-                    resizeStartWidth = attrs.width; resizeStartHeight = attrs.height
-                    true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val attrs = editorRoot.layoutParams as WindowManager.LayoutParams
-                    attrs.width = (resizeStartWidth + event.rawX - resizeStartX).roundToInt().coerceIn(dp(260), screenWidth())
-                    attrs.height = (resizeStartHeight + event.rawY - resizeStartY).roundToInt().coerceIn(dp(220), screenHeight())
-                    attrs.x = attrs.x.coerceIn(0, max(0, screenWidth() - attrs.width))
-                    attrs.y = attrs.y.coerceIn(0, max(0, screenHeight() - attrs.height))
-                    wm.updateViewLayout(editorRoot, attrs)
-                    true
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    val attrs = editorRoot.layoutParams as WindowManager.LayoutParams
-                    prefs.edit().putInt("editor_width", attrs.width).putInt("editor_height", attrs.height)
-                        .putInt("editor_x", attrs.x).putInt("editor_y", attrs.y).commit()
-                    true
-                }
-                else -> true
-            }
-        }
+        android.util.Log.i("TouchpadOverlay", "Full-screen customization editor attached")
         refresh()
         } catch (error: RuntimeException) {
             android.util.Log.e("TouchpadOverlay", "Customization panel failed to open", error)
