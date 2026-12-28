@@ -199,7 +199,10 @@ class GyropadOverlayService : Service() {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 dragKey = view.tag as? String
-                if (dragKey != null && prefs.getStringSet("locked_controls", emptySet())?.contains(dragKey) == true) return true
+                if (dragKey != null && prefs.getStringSet("locked_controls", emptySet())?.contains(dragKey) == true) {
+                    dragKey = null
+                    return true
+                }
                 dragKey?.let { key ->
                     selectedKey = key
                     selectedControlBadge?.text = "SELECTED  ·  ${labels[key] ?: key}"
@@ -222,27 +225,37 @@ class GyropadOverlayService : Service() {
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
-                if (event.getPointerId(event.actionIndex.coerceAtMost(event.pointerCount - 1)) == dragPointer ||
-                    (0 until event.pointerCount).any { event.getPointerId(it) == dragPointer }) {
-                    val index = (0 until event.pointerCount).firstOrNull { event.getPointerId(it) == dragPointer } ?: return true
-                    val grid = dp(8).coerceAtLeast(1)
-                    var nextX = (dragOriginX + event.rawX - dragStartX).roundToInt()
-                    var nextY = (dragOriginY + event.rawY - dragStartY).roundToInt()
-                    if (prefs.getBoolean("snap_to_grid", false)) {
-                        nextX = ((nextX + grid / 2) / grid) * grid
-                        nextY = ((nextY + grid / 2) / grid) * grid
-                    }
-                    lp.x = nextX.coerceIn(0, max(0, screenWidth() - lp.width))
-                    lp.y = nextY.coerceIn(0, max(0, screenHeight() - lp.height))
-                    wm.updateViewLayout(view, lp)
+                val index = (0 until event.pointerCount).firstOrNull {
+                    event.getPointerId(it) == dragPointer
+                } ?: return true
+                val rawX = if (android.os.Build.VERSION.SDK_INT >= 29) event.getRawX(index) else event.rawX
+                val rawY = if (android.os.Build.VERSION.SDK_INT >= 29) event.getRawY(index) else event.rawY
+                val grid = dp(8).coerceAtLeast(1)
+                var nextX = (dragOriginX + rawX - dragStartX).roundToInt()
+                var nextY = (dragOriginY + rawY - dragStartY).roundToInt()
+                if (prefs.getBoolean("snap_to_grid", false)) {
+                    nextX = ((nextX + grid / 2) / grid) * grid
+                    nextY = ((nextY + grid / 2) / grid) * grid
                 }
+                lp.x = nextX.coerceIn(0, max(0, screenWidth() - lp.width))
+                lp.y = nextY.coerceIn(0, max(0, screenHeight() - lp.height))
+                wm.updateViewLayout(view, lp)
                 return true
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_UP -> {
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 view.alpha = prefs.getFloat("${view.tag}_opacity", .30f)
                 view.foreground = null
                 dragKey = null
                 dragPointer = -1
+                return true
+            }
+            MotionEvent.ACTION_POINTER_UP -> {
+                if (event.getPointerId(event.actionIndex) == dragPointer) {
+                    view.alpha = prefs.getFloat("${view.tag}_opacity", .30f)
+                    view.foreground = null
+                    dragKey = null
+                    dragPointer = -1
+                }
                 return true
             }
         }
@@ -287,6 +300,7 @@ class GyropadOverlayService : Service() {
                             dx += x - aimLastX
                             dy += y - aimLastY
                             val density = resources.displayMetrics.density.coerceAtLeast(1f)
+                            val elapsedMs = (e.eventTime - aimLastTime).toFloat().coerceIn(4f, 50f)
                             val mode = prefs.getString("aim_mode", "touchpad") ?: "touchpad"
                             if (mode == "right_stick") {
                                 val radius = (min(view.width, view.height) * .42f).coerceAtLeast(dp(24).toFloat())
@@ -317,9 +331,11 @@ class GyropadOverlayService : Service() {
                                     val sy = prefs.getFloat("aim_sensitivity_y", .76f)
                                     val curve = prefs.getFloat("aim_precision_curve", .98f)
                                     val flick = prefs.getFloat("aim_flick_strength", 1.45f)
+                                    val frameNormalizedX = moveX * (16.67f / elapsedMs)
+                                    val frameNormalizedY = moveY * (16.67f / elapsedMs)
                                     GamepadBridge.setRight(
-                                        aimAxis(moveX, sx, curve, flick, distance),
-                                        aimAxis(moveY, sy, curve, flick, distance)
+                                        aimAxis(frameNormalizedX, sx, curve, flick, distance),
+                                        aimAxis(frameNormalizedY, sy, curve, flick, distance)
                                     )
                                 }
                                 inputHandler.removeCallbacks(aimRecenter)
@@ -434,7 +450,8 @@ class GyropadOverlayService : Service() {
     // fine tracking curve, and distance-based quick-turn acceleration.
     private fun aimAxis(delta: Float, sensitivity: Float, curve: Float,
                         flickStrength: Float, sampleDistance: Float): Float {
-        val raw = delta * sensitivity / 28f
+        // Normalize touch response so small high-frequency samples remain useful.
+        val raw = delta * sensitivity / 12f
         val magnitude = kotlin.math.abs(raw)
         if (magnitude < .0008f) return 0f
         val precise = magnitude.coerceIn(0f, 1f).pow(curve.coerceIn(.80f, 1.60f))
@@ -959,6 +976,9 @@ class GyropadOverlayService : Service() {
         val move = editorAction("MOVE CONTROLS", true) {
             editMode = true
             controls.values.forEach { it.alpha = .58f }
+            // This panel overlays the controls and intercepts their touch events.
+            // Remove it while dragging so the original Build 116 edit workflow works.
+            closeLayoutEditor()
             showEditSaveChip()
         }
         val save = editorAction("SAVE LAYOUT") {
