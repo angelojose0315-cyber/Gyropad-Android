@@ -7,6 +7,10 @@ android {
     namespace = "com.gyropad.android"
     compileSdk = 35
 
+    buildFeatures {
+        aidl = true
+    }
+
     defaultConfig {
         applicationId = "com.gyropad.android"
         minSdk = 26
