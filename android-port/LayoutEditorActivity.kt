@@ -231,6 +231,7 @@ class LayoutEditorActivity : Activity() {
         val snapButton = action("SNAP: OFF", false) { }
         snapButton.setOnClickListener {
             snapToGrid = !snapToGrid
+            prefs.edit().putBoolean("snap_to_grid", snapToGrid).apply()
             snapButton.text = if (snapToGrid) "SNAP: ON" else "SNAP: OFF"
         }
         editTools.addView(snapButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply { rightMargin = dp(4) })
@@ -238,6 +239,7 @@ class LayoutEditorActivity : Activity() {
         lockButton.setOnClickListener {
             if (selectedKey in lockedControls) { lockedControls.remove(selectedKey); lockButton.text = "LOCK" }
             else { lockedControls.add(selectedKey); lockButton.text = "UNLOCK" }
+            prefs.edit().putStringSet("locked_controls", lockedControls.toSet()).apply()
         }
         editTools.addView(lockButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply { rightMargin = dp(4) })
         editTools.addView(action("UNDO", false) { undo() }, LinearLayout.LayoutParams(0, dp(40), 1f).apply { rightMargin = dp(4) })
@@ -250,6 +252,8 @@ class LayoutEditorActivity : Activity() {
         opacityBar.setOnSeekBarChangeListener(listener {
             if (!suppressSlider) controlViews[selectedKey]?.alpha = (it / 100f).coerceIn(.10f, 1f)
         })
+        snapToGrid = prefs.getBoolean("snap_to_grid", false)
+        lockedControls.addAll(prefs.getStringSet("locked_controls", emptySet()) ?: emptySet())
         preview.post { buildPreview() }
     }
 
@@ -415,6 +419,8 @@ class LayoutEditorActivity : Activity() {
     private fun saveLayout() {
         val edit = prefs.edit().putInt("layout_version", 3)
             .putLong("layout_saved_at_ms", System.currentTimeMillis())
+            .putBoolean("snap_to_grid", snapToGrid)
+            .putStringSet("locked_controls", lockedControls.toSet())
         controlViews.forEach { (key, view) ->
             val lp = view.layoutParams as FrameLayout.LayoutParams
             edit.putFloat("${key}_x", lp.leftMargin.toFloat() / previewWidth.coerceAtLeast(1))
