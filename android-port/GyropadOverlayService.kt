@@ -422,6 +422,14 @@ class GyropadOverlayService : Service() {
         panel.addView(heightLabel)
         val height = SeekBar(this).apply { max = 600 }
         panel.addView(height)
+        val xLabel = TextView(this).apply { setTextColor(Color.WHITE); text = "Horizontal position (0–1000)" }
+        panel.addView(xLabel)
+        val xPosition = SeekBar(this).apply { max = 1000 }
+        panel.addView(xPosition)
+        val yLabel = TextView(this).apply { setTextColor(Color.WHITE); text = "Vertical position (0–1000)" }
+        panel.addView(yLabel)
+        val yPosition = SeekBar(this).apply { max = 1000 }
+        panel.addView(yPosition)
         val opacityLabel = TextView(this).apply { setTextColor(Color.WHITE); text = "Opacity" }
         panel.addView(opacityLabel)
         val opacity = SeekBar(this).apply { max = 100 }
@@ -431,6 +439,8 @@ class GyropadOverlayService : Service() {
             val lp = controls.getValue(selectedKey).layoutParams as WindowManager.LayoutParams
             width.progress = lp.width.coerceIn(28, 628) - 28
             height.progress = lp.height.coerceIn(28, 628) - 28
+            xPosition.progress = ((lp.x.toFloat() / max(1, screenWidth())) * 1000).roundToInt().coerceIn(0, 1000)
+            yPosition.progress = ((lp.y.toFloat() / max(1, screenHeight())) * 1000).roundToInt().coerceIn(0, 1000)
             opacity.progress = (prefs.getFloat("${selectedKey}_opacity", .30f) * 100).roundToInt()
         }
         spinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
@@ -445,13 +455,22 @@ class GyropadOverlayService : Service() {
         }
         width.setOnSeekBarChangeListener(seekListener { resize("width", it) })
         height.setOnSeekBarChangeListener(seekListener { resize("height", it) })
+        fun moveAxis(horizontal: Boolean, progress: Int) {
+            val v = controls.getValue(selectedKey)
+            val lp = v.layoutParams as WindowManager.LayoutParams
+            if (horizontal) lp.x = ((screenWidth() - lp.width).coerceAtLeast(0) * progress / 1000f).roundToInt()
+            else lp.y = ((screenHeight() - lp.height).coerceAtLeast(0) * progress / 1000f).roundToInt()
+            wm.updateViewLayout(v, lp)
+        }
+        xPosition.setOnSeekBarChangeListener(seekListener { moveAxis(true, it) })
+        yPosition.setOnSeekBarChangeListener(seekListener { moveAxis(false, it) })
         opacity.setOnSeekBarChangeListener(seekListener {
             val v = it / 100f
             controls.getValue(selectedKey).alpha = v
             prefs.edit().putFloat("${selectedKey}_opacity", v).apply()
         })
         val aimTitle = TextView(this).apply {
-            text = "RIGHT AIM • RESPONSE SETTINGS"
+            text = "AIM CONFIGURATION • SWIPE RESPONSE"
             setTextColor(Color.WHITE); textSize = 13f
             setPadding(0, dp(14), 0, dp(4))
         }
