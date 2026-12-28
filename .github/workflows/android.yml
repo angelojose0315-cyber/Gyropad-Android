@@ -2,12 +2,32 @@ name: Build Touchpad Android APK
 on:
   workflow_dispatch:
   push:
-    branches: [main, gamepad-native-port]
+    branches: [main, gamepad-native-port, touchpad-superior-upgrade]
   pull_request:
     branches: [main]
 
 jobs:
+  core-tests:
+    name: Core input regression tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Java 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+      - name: Run input engine tests
+        working-directory: GyropadCore
+        run: gradle --no-daemon test
+
   build:
+    name: Build Android APK
+    needs: core-tests
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -30,7 +50,7 @@ jobs:
         run: yes | sdkmanager --licenses
       - name: Install Android SDK components
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.0.12077973" "cmake;3.22.1"
-      - name: Extract Gyropad project
+      - name: Extract Android project
         run: unzip -q GyropadAndroid_Source.zip -d source
       - name: Install iAdb API libraries
         run: |
@@ -66,8 +86,8 @@ jobs:
                           useVersion("2.4.10")
                       }
                   }
+                  repositories { google(); mavenCentral(); gradlePluginPortal() }
               }
-              repositories { google(); mavenCentral(); gradlePluginPortal() }
           }
           dependencyResolutionManagement {
               repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
