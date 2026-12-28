@@ -517,6 +517,7 @@ class GyropadOverlayService : Service() {
         var bubbleDownX = 0f; var bubbleDownY = 0f
         var bubbleOriginX = b.x; var bubbleOriginY = b.y
         var bubbleMoved = false; var longPressTriggered = false
+        var lastBubbleTapTime = 0L
         val longPress = Runnable {
             if (!bubbleMoved && !longPressTriggered && editorView == null) {
                 longPressTriggered = true
@@ -555,7 +556,19 @@ class GyropadOverlayService : Service() {
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     inputHandler.removeCallbacks(longPress)
                     v.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(120).start()
-                    if (event.actionMasked == MotionEvent.ACTION_UP && !bubbleMoved && !longPressTriggered) toggleControls()
+                    if (event.actionMasked == MotionEvent.ACTION_UP && !bubbleMoved && !longPressTriggered) {
+                        val tapTime = event.eventTime
+                        if (lastBubbleTapTime > 0L && tapTime - lastBubbleTapTime in 1L..360L) {
+                            lastBubbleTapTime = 0L
+                            try { showLayoutEditor() } catch (error: RuntimeException) {
+                                android.util.Log.e("TouchpadOverlay", "Unable to open customization panel from double-tap", error)
+                                editorView = null
+                            }
+                        } else {
+                            lastBubbleTapTime = tapTime
+                            toggleControls()
+                        }
+                    }
                     true
                 }
                 MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> {
