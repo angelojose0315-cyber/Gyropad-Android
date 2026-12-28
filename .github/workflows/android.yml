@@ -3,6 +3,8 @@ name: Build Gyropad Android APK
 on:
   workflow_dispatch:
   push:
+    branches: [main, gamepad-native-port]
+  pull_request:
     branches: [main]
 
 jobs:
