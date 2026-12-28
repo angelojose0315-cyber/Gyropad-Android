@@ -237,15 +237,18 @@ class GyropadOverlayService : Service() {
                             val y = e.getY(i) + lp.y
                             dx += x - aimLastX
                             dy += y - aimLastY
-                            val distance = kotlin.math.sqrt(dx * dx + dy * dy)
+                            val density = resources.displayMetrics.density.coerceAtLeast(1f)
+                            // Browser clientX/clientY are CSS pixels; Android MotionEvent
+                            // coordinates are physical pixels. Normalize to dp for parity.
+                            val distance = kotlin.math.sqrt(dx * dx + dy * dy) / density
                             if (distance >= .25f) {
                                 val sx = prefs.getFloat("aim_sensitivity_x", .86f)
                                 val sy = prefs.getFloat("aim_sensitivity_y", .76f)
                                 val curve = prefs.getFloat("aim_precision_curve", .98f)
                                 val flick = prefs.getFloat("aim_flick_strength", 1.45f)
                                 GamepadBridge.setRight(
-                                    aimAxis(dx, distance, sx, curve, flick),
-                                    aimAxis(dy, distance, sy, curve, flick)
+                                    aimAxis(dx / density, distance, sx, curve, flick),
+                                    aimAxis(dy / density, distance, sy, curve, flick)
                                 )
                                 aimLastX = x; aimLastY = y; aimLastTime = e.eventTime
                             } else {
