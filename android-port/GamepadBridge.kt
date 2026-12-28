@@ -3,112 +3,135 @@ package com.gyropad.android
 import android.content.ComponentName
 import android.content.Context
 import android.content.ServiceConnection
+import android.content.pm.PackageManager
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.util.Log
 import rikka.shizuku.Shizuku
 
-/**
- * App-process bridge to the shell-process uinput device.
- * All touch controls publish one complete state to avoid stuck buttons/axes.
- */
+/** Owns the app-to-shell Binder connection and the complete virtual-pad state. */
 object GamepadBridge {
     private const val TAG = "GamepadBridge"
-    const val A = 1 shl 0
-    const val B = 1 shl 1
-    const val X = 1 shl 2
-    const val Y = 1 shl 3
-    const val LB = 1 shl 4
-    const val RB = 1 shl 5
-    const val LT = 1 shl 6
-    const val RT = 1 shl 7
-    const val SELECT = 1 shl 8
-    const val START = 1 shl 9
-    const val L3 = 1 shl 10
-    const val R3 = 1 shl 11
-    const val UP = 1 shl 12
-    const val DOWN = 1 shl 13
-    const val LEFT = 1 shl 14
-    const val RIGHT = 1 shl 15
+    const val A=1 shl 0; const val B=1 shl 1; const val X=1 shl 2; const val Y=1 shl 3
+    const val LB=1 shl 4; const val RB=1 shl 5; const val LT=1 shl 6; const val RT=1 shl 7
+    const val SELECT=1 shl 8; const val START=1 shl 9; const val L3=1 shl 10; const val R3=1 shl 11
+    const val UP=1 shl 12; const val DOWN=1 shl 13; const val LEFT=1 shl 14; const val RIGHT=1 shl 15
 
+    private val handler = Handler(Looper.getMainLooper())
     @Volatile private var remote: IGamepadService? = null
-    @Volatile private var buttonMask = 0
-    @Volatile private var lx = 0f
-    @Volatile private var ly = 0f
-    @Volatile private var rx = 0f
-    @Volatile private var ry = 0f
-    @Volatile var status = "Not connected"
-        private set
+    @Volatile private var buttonMask=0
+    @Volatile private var lx=0f; @Volatile private var ly=0f
+    @Volatile private var rx=0f; @Volatile private var ry=0f
+    @Volatile var status="Not connected"; private set
+    @Volatile private var bound=false
+    private var args: Shizuku.UserServiceArgs?=null
+    private var generation=0
 
-    private lateinit var args: Shizuku.UserServiceArgs
-    private var bound = false
-    private val connection = object : ServiceConnection {
+    private val timeout = Runnable {
+        if (bound && remote == null) {
+            status = "Timed out waiting for the Shizuku gamepad service. Check Shizuku log, then tap Connect again."
+            Log.e(TAG, status)
+        }
+    }
+
+    private val binderDeadListener = Shizuku.OnBinderDeadListener {
+        remote=null; bound=false; generation++
+        handler.removeCallbacks(timeout)
+        status="Shizuku stopped or its Binder died. Start Shizuku and reconnect."
+        Log.e(TAG,status)
+    }
+
+    private val connection=object: ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
-            remote = IGamepadService.Stub.asInterface(service)
+            handler.removeCallbacks(timeout)
+            if (service == null || !service.isBinderAlive) {
+                remote=null; bound=false; status="Shizuku returned an invalid gamepad Binder."
+                Log.e(TAG,status); return
+            }
+            val api=IGamepadService.Stub.asInterface(service)
+            remote=api
             try {
-                val ok = remote?.startDevice() == true
-                status = if (ok) remote?.status() ?: "Connected" else "uinput device creation failed"
+                if (api == null) throw IllegalStateException("AIDL interface could not be created")
+                if (!api.startDevice()) {
+                    status="Shizuku connected, but /dev/uinput device creation failed. Check shell access to uinput."
+                    Log.e(TAG,status)
+                    return
+                }
+                val detail=api.status()
+                status=if (detail.contains("uinput=connected")) "Connected • $detail"
+                    else "Service started but device is not ready • $detail"
                 publish()
+                Log.i(TAG,"Gamepad service ready: $detail")
             } catch (t: Throwable) {
-                status = "Service error: ${t.message}"
-                Log.e(TAG, status, t)
+                remote=null
+                status="Gamepad service startup failed: ${t.javaClass.simpleName}: ${t.message}"
+                Log.e(TAG,status,t)
             }
         }
         override fun onServiceDisconnected(name: ComponentName?) {
-            remote = null
-            status = "Shizuku service disconnected"
+            remote=null; bound=false; handler.removeCallbacks(timeout)
+            status="Shizuku gamepad service disconnected. Reconnect to continue."
+            Log.w(TAG,status)
         }
     }
 
-    fun bind(context: Context) {
-        if (bound || !Shizuku.pingBinder()) return
-        if (Shizuku.checkSelfPermission() != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            status = "Shizuku permission required"
-            return
-        }
-        args = Shizuku.UserServiceArgs(ComponentName(context, GamepadUserService::class.java))
-            .processNameSuffix("gamepad")
-            .tag("com.gyropad.android.gamepad-uinput")
-            .version(1)
-            .daemon(false)
+    @Synchronized fun bind(context: Context) {
         try {
-            Shizuku.bindUserService(args, connection)
-            bound = true
-            status = "Starting Shizuku gamepad service…"
-        } catch (t: Throwable) {
-            status = "Bind failed: ${t.message}"
-            Log.e(TAG, status, t)
+            if (!Shizuku.pingBinder()) { status="Shizuku is not running. Start Shizuku first."; return }
+            if (Shizuku.checkSelfPermission()!=PackageManager.PERMISSION_GRANTED) {
+                status="Shizuku permission is not granted. Grant it and tap Connect again."; return
+            }
+            if (remote?.asBinder()?.isBinderAlive == true) {
+                status=remote?.status() ?: "Connected"; return
+            }
+            if (bound) {
+                try { args?.let { Shizuku.unbindUserService(it,connection,true) } } catch (t:Throwable) {
+                    Log.w(TAG,"Cleaning stale service binding",t)
+                }
+                bound=false; remote=null
+            }
+            generation++
+            val current=Shizuku.UserServiceArgs(ComponentName(context,GamepadUserService::class.java))
+                .processNameSuffix("gamepad")
+                .tag("com.gyropad.android.gamepad-uinput")
+                .version(2)
+                .daemon(false)
+            args=current
+            status="Requesting Shizuku shell service…"
+            bound=true
+            Shizuku.bindUserService(current,connection)
+            handler.removeCallbacks(timeout)
+            handler.postDelayed(timeout,15_000L)
+            Shizuku.addBinderDeadListener(binderDeadListener)
+        } catch (t:Throwable) {
+            bound=false; remote=null; handler.removeCallbacks(timeout)
+            status="Shizuku bind failed: ${t.javaClass.simpleName}: ${t.message}"
+            Log.e(TAG,status,t)
         }
     }
 
-    fun unbind() {
-        try { publishNeutral(); remote?.stopDevice() } catch (_: Throwable) {}
-        if (bound) {
-            try { Shizuku.unbindUserService(args, connection, true) } catch (_: Throwable) {}
+    @Synchronized fun unbind() {
+        handler.removeCallbacks(timeout)
+        try { publishNeutral(); remote?.stopDevice() } catch (t:Throwable) { Log.w(TAG,"Stopping virtual pad",t) }
+        try { args?.let { if(bound) Shizuku.unbindUserService(it,connection,true) } } catch (t:Throwable) {
+            Log.w(TAG,"Unbind failed",t)
         }
-        bound = false
-        remote = null
-        status = "Disconnected"
+        bound=false; remote=null; args=null
+        status="Disconnected"
     }
 
-    @Synchronized fun setButton(bit: Int, pressed: Boolean) {
-        buttonMask = if (pressed) buttonMask or bit else buttonMask and bit.inv()
-        publish()
+    @Synchronized fun setButton(bit:Int,pressed:Boolean) {
+        buttonMask=if(pressed) buttonMask or bit else buttonMask and bit.inv(); publish()
     }
-
-    @Synchronized fun setLeft(x: Float, y: Float) {
-        lx = x.coerceIn(-1f, 1f); ly = y.coerceIn(-1f, 1f); publish()
-    }
-
-    @Synchronized fun setRight(x: Float, y: Float) {
-        rx = x.coerceIn(-1f, 1f); ry = y.coerceIn(-1f, 1f); publish()
-    }
-
-    @Synchronized fun publishNeutral() {
-        buttonMask = 0; lx = 0f; ly = 0f; rx = 0f; ry = 0f; publish()
-    }
-
+    @Synchronized fun setLeft(x:Float,y:Float) { lx=x.coerceIn(-1f,1f); ly=y.coerceIn(-1f,1f); publish() }
+    @Synchronized fun setRight(x:Float,y:Float) { rx=x.coerceIn(-1f,1f); ry=y.coerceIn(-1f,1f); publish() }
+    @Synchronized fun publishNeutral() { buttonMask=0; lx=0f; ly=0f; rx=0f; ry=0f; publish() }
     @Synchronized private fun publish() {
-        try { remote?.sendState(buttonMask, lx, ly, rx, ry) }
-        catch (t: Throwable) { status = "Input write failed: ${t.message}" }
+        try { remote?.sendState(buttonMask,lx,ly,rx,ry) }
+        catch(t:Throwable) {
+            status="Controller input channel failed: ${t.message}"
+            Log.e(TAG,status,t); remote=null
+        }
     }
 }
