@@ -52,9 +52,17 @@ object GamepadBridge {
             val api=IGamepadService.Stub.asInterface(service)
             remote=api
             try {
+                service.linkToDeath({
+                    remote=null
+                    bound=false
+                    status="Gamepad shell process died. Tap Connect to restart it."
+                    Log.e(TAG,status)
+                }, 0)
+            } catch (t:Throwable) { Log.w(TAG,"Could not link gamepad Binder death",t) }
+            try {
                 if (api == null) throw IllegalStateException("AIDL interface could not be created")
                 if (!api.startDevice()) {
-                    status="Shizuku connected, but /dev/uinput device creation failed. Check shell access to uinput."
+                    status="Shizuku shell service started, but virtual controller creation failed: ${api.status()}. Check /dev/uinput access."
                     Log.e(TAG,status)
                     return
                 }
@@ -78,7 +86,8 @@ object GamepadBridge {
 
     @Synchronized fun bind(context: Context) {
         try {
-            if (!Shizuku.pingBinder()) { status="Shizuku is not running. Start Shizuku first."; return }
+            if (!Shizuku.pingBinder()) { status="Shizuku Binder is unavailable. Open Shizuku, start its service, and retry."; return }
+            if (Shizuku.isPreV11()) { status="Shizuku API v11 or newer is required for UserService."; return }
             if (Shizuku.checkSelfPermission()!=PackageManager.PERMISSION_GRANTED) {
                 status="Shizuku permission is not granted. Grant it and tap Connect again."; return
             }
@@ -95,7 +104,7 @@ object GamepadBridge {
             val current=Shizuku.UserServiceArgs(ComponentName(context,GamepadUserService::class.java))
                 .processNameSuffix("gamepad")
                 .tag("com.gyropad.android.gamepad-uinput")
-                .version(2)
+                .version(3)
                 .daemon(false)
             args=current
             status="Requesting Shizuku shell service…"
@@ -103,6 +112,7 @@ object GamepadBridge {
             Shizuku.bindUserService(current,connection)
             handler.removeCallbacks(timeout)
             handler.postDelayed(timeout,15_000L)
+            Shizuku.removeBinderDeadListener(binderDeadListener)
             Shizuku.addBinderDeadListener(binderDeadListener)
         } catch (t:Throwable) {
             bound=false; remote=null; handler.removeCallbacks(timeout)
