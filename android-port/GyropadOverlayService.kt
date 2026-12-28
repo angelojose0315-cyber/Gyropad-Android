@@ -80,10 +80,21 @@ class GyropadOverlayService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_RELOAD_LAYOUT && ::wm.isInitialized) reloadSavedLayout()
         return START_STICKY
     }
 
+    private fun reloadSavedLayout() {
+        controls.forEach { (key, view) ->
+            val lp = params(placement(key))
+            try { wm.updateViewLayout(view, lp) } catch (_: IllegalArgumentException) {}
+            view.alpha = prefs.getFloat("${key}_opacity", .30f).coerceIn(.10f, 1f)
+        }
+        updateAimAppearance()
+    }
+
     companion object {
+        const val ACTION_RELOAD_LAYOUT = "com.gyropad.android.RELOAD_SAVED_LAYOUT"
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
