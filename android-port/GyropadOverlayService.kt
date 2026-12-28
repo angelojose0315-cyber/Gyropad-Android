@@ -566,6 +566,7 @@ class GyropadOverlayService : Service() {
             override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
                 if (changingProfile) return
                 val name = profileNames.getOrNull(position) ?: "Default"
+                if (name == (prefs.getString("active_profile", "Default") ?: "Default")) return
                 val profiles = storedProfiles()
                 if (name == "Default") {
                     val savedProfiles = profiles.toString()
@@ -606,6 +607,7 @@ class GyropadOverlayService : Service() {
             if (name.isBlank() || name == "Default") {
                 profileNameInput.error = "Choose a profile name"
             } else {
+                saveLayout()
                 val snapshot = JSONObject()
                 prefs.all.forEach { (key, value) ->
                     if (key != "profiles" && key != "active_profile") snapshot.put(key, value)
