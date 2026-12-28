@@ -24,6 +24,7 @@ object GamepadBridge {
     @Volatile private var buttonMask=0
     @Volatile private var lx=0f; @Volatile private var ly=0f
     @Volatile private var rx=0f; @Volatile private var ry=0f
+    @Volatile private var lt=0f; @Volatile private var rt=0f
     @Volatile var status="iAdb not connected"; private set
     @Volatile private var bound=false
     private var args: Iadb.UserServiceArgs?=null
@@ -152,13 +153,18 @@ object GamepadBridge {
     }
 
     @Synchronized fun setButton(bit:Int,pressed:Boolean) {
-        buttonMask=if(pressed) buttonMask or bit else buttonMask and bit.inv();publish()
+        when (bit) {
+            LT -> lt = if (pressed) 1f else 0f
+            RT -> rt = if (pressed) 1f else 0f
+            else -> buttonMask=if(pressed) buttonMask or bit else buttonMask and bit.inv()
+        }
+        publish()
     }
     @Synchronized fun setLeft(x:Float,y:Float) { lx=x.coerceIn(-1f,1f);ly=y.coerceIn(-1f,1f);publish() }
     @Synchronized fun setRight(x:Float,y:Float) { rx=x.coerceIn(-1f,1f);ry=y.coerceIn(-1f,1f);publish() }
-    @Synchronized fun publishNeutral() { buttonMask=0;lx=0f;ly=0f;rx=0f;ry=0f;publish() }
+    @Synchronized fun publishNeutral() { buttonMask=0;lx=0f;ly=0f;rx=0f;ry=0f;lt=0f;rt=0f;publish() }
     @Synchronized private fun publish() {
-        try { remote?.sendState(buttonMask,lx,ly,rx,ry) }
+        try { remote?.sendState(buttonMask,lx,ly,rx,ry,lt,rt) }
         catch(t:Throwable) {
             status="Controller input channel failed: ${t.message}"
             Log.e(TAG,status,t);remote=null
