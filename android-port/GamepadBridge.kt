@@ -4,9 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
-import android.os.Handler
 import android.os.IBinder
-import android.os.Looper
 import android.util.Log
 import com.iadb.Iadb
 
@@ -18,8 +16,8 @@ object GamepadBridge {
     const val LB=1 shl 4; const val RB=1 shl 5; const val LT=1 shl 6; const val RT=1 shl 7
     const val SELECT=1 shl 8; const val START=1 shl 9; const val L3=1 shl 10; const val R3=1 shl 11
     const val UP=1 shl 12; const val DOWN=1 shl 13; const val LEFT=1 shl 14; const val RIGHT=1 shl 15
+    private const val ALL_BUTTONS = 0xffff
 
-    private val handler = Handler(Looper.getMainLooper())
     @Volatile private var remote: IGamepadService? = null
     @Volatile private var buttonMask=0
     @Volatile private var lx=0f; @Volatile private var ly=0f
@@ -30,12 +28,16 @@ object GamepadBridge {
     private var args: Iadb.UserServiceArgs?=null
     private var listenersRegistered=false
 
+    private fun safeAxis(value: Float): Float = if (value.isFinite()) value.coerceIn(-1f, 1f) else 0f
+    private fun safeTrigger(value: Float): Float = if (value.isFinite()) value.coerceIn(0f, 1f) else 0f
+
     private val receivedListener = Iadb.OnBinderReceivedListener {
         status="iAdb service detected. Checking permission…"
         requestPermissionOrBind()
     }
     private val deadListener = Iadb.OnBinderDeadListener {
         remote=null; bound=false
+        clearLocalState()
         status="iAdb server stopped. Start iAdb and reconnect."
         Log.e(TAG,status)
     }
@@ -70,6 +72,7 @@ object GamepadBridge {
         }
         override fun onServiceDisconnected(name: ComponentName?) {
             remote=null;bound=false
+            clearLocalState()
             status="iAdb gamepad service disconnected. Reconnect to continue."
             Log.w(TAG,status)
         }
@@ -130,7 +133,7 @@ object GamepadBridge {
             val current=Iadb.UserServiceArgs(ComponentName("com.gyropad.android","com.gyropad.android.GamepadUserService"))
                 .processNameSuffix("gamepad")
                 .tag("com.gyropad.android.gamepad-uinput")
-                .version(6)
+                .version(7)
                 .debuggable(true)
                 .daemon(false)
             args=current
@@ -152,22 +155,27 @@ object GamepadBridge {
         bound=false;remote=null;args=null;status="Disconnected"
     }
 
+    @Synchronized private fun clearLocalState() {
+        buttonMask=0;lx=0f;ly=0f;rx=0f;ry=0f;lt=0f;rt=0f
+    }
+
     @Synchronized fun setButton(bit:Int,pressed:Boolean) {
-        when (bit) {
-            LT -> lt = if (pressed) 1f else 0f
-            RT -> rt = if (pressed) 1f else 0f
-            else -> buttonMask=if(pressed) buttonMask or bit else buttonMask and bit.inv()
+        if (bit == LT) lt = if (pressed) 1f else 0f
+        else if (bit == RT) rt = if (pressed) 1f else 0f
+        else if (bit != 0 && bit and ALL_BUTTONS == bit) {
+            buttonMask=if(pressed) buttonMask or bit else buttonMask and bit.inv()
         }
         publish()
     }
-    @Synchronized fun setLeft(x:Float,y:Float) { lx=x.coerceIn(-1f,1f);ly=y.coerceIn(-1f,1f);publish() }
-    @Synchronized fun setRight(x:Float,y:Float) { rx=x.coerceIn(-1f,1f);ry=y.coerceIn(-1f,1f);publish() }
-    @Synchronized fun publishNeutral() { buttonMask=0;lx=0f;ly=0f;rx=0f;ry=0f;lt=0f;rt=0f;publish() }
+    @Synchronized fun setLeft(x:Float,y:Float) { lx=safeAxis(x);ly=safeAxis(y);publish() }
+    @Synchronized fun setRight(x:Float,y:Float) { rx=safeAxis(x);ry=safeAxis(y);publish() }
+    @Synchronized fun setTriggers(left:Float,right:Float) { lt=safeTrigger(left);rt=safeTrigger(right);publish() }
+    @Synchronized fun publishNeutral() { clearLocalState();publish() }
     @Synchronized private fun publish() {
         try { remote?.sendState(buttonMask,lx,ly,rx,ry,lt,rt) }
         catch(t:Throwable) {
             status="Controller input channel failed: ${t.message}"
-            Log.e(TAG,status,t);remote=null
+            Log.e(TAG,status,t);remote=null;clearLocalState()
         }
     }
 }
