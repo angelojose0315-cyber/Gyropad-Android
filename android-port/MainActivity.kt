@@ -113,7 +113,13 @@ class MainActivity : Activity() {
         content.addView(actionButton("ALLOW OVERLAY PERMISSION", "Required to show controls over GeForce NOW") {
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
         })
-        content.addView(actionButton("START TOUCH CONTROLS", "Show your customizable controller layout", true) {
+        content.addView(actionButton("EDIT CONTROLLER LAYOUT", "Open the new full-screen layout studio", true) {
+            val wasRunning = stopService(Intent(this, GyropadOverlayService::class.java))
+            GamepadBridge.publishNeutral()
+            startActivity(Intent(this, LayoutEditorActivity::class.java)
+                .putExtra(LayoutEditorActivity.EXTRA_RESUME_OVERLAY, wasRunning))
+        })
+        content.addView(actionButton("START TOUCH CONTROLS", "Show your saved controller layout", true) {
             if (Settings.canDrawOverlays(this)) startService(Intent(this, GyropadOverlayService::class.java))
             else statusText.text = "Allow display-over-other-apps permission first."
         })
@@ -138,7 +144,7 @@ class MainActivity : Activity() {
             startActivityForResult(intent, IMPORT_LAYOUT_REQUEST)
         })
         val note = TextView(this).apply {
-            text = "TIP  ·  Long-press the floating gamepad icon to open customization. Tap MOVE CONTROLS to drag buttons directly, then save your layout."
+            text = "TIP  ·  Open EDIT CONTROLLER LAYOUT to arrange your controls in the full-screen Layout Studio. The floating gamepad icon now only shows or hides controls and can be dragged."
             textSize = 11f
             setTextColor(0xff8190a1.toInt())
             setPadding(dp(4), dp(20), dp(4), dp(8))
