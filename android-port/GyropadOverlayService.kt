@@ -883,8 +883,8 @@ class GyropadOverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.LEFT
-            x = prefs.getInt("editor_x", max(0, (screenWidth() - width) / 2)).coerceIn(0, max(0, screenWidth() - width))
-            y = prefs.getInt("editor_y", dp(24)).coerceIn(0, max(0, screenHeight() - height))
+            x = prefs.getInt("editor_x", max(0, (screenWidth() - this.width) / 2)).coerceIn(0, max(0, screenWidth() - this.width))
+            y = prefs.getInt("editor_y", dp(24)).coerceIn(0, max(0, screenHeight() - this.height))
         }
         editorView?.let { try { wm.removeView(it) } catch (_: Exception) {} }
         val resizeGrip = TextView(this).apply {
