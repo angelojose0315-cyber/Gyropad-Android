@@ -418,6 +418,15 @@ class GyropadOverlayService : Service() {
 
     private fun toggleControls() {
         controlsVisible = !controlsVisible
+        if (!controlsVisible) {
+            inputHandler.removeCallbacks(aimRecenter)
+            aimPointer = -1
+            stickPointer = -1
+            activeButtonPointers.clear()
+            stickKnob?.translationX = 0f
+            stickKnob?.translationY = 0f
+            GamepadBridge.publishNeutral()
+        }
         controls.values.forEach { it.visibility = if (controlsVisible) View.VISIBLE else View.GONE }
     }
 
