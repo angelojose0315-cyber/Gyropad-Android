@@ -1,5 +1,5 @@
 name: Build Gyropad Android APK
-# Rebuild after Bouncy Castle LICENSE.md packaging exclusion
+# Locate the CMake-built wireless ADB helper before packaging the final APK
 
 on:
   workflow_dispatch:
@@ -95,21 +95,13 @@ jobs:
           from pathlib import Path
           p = Path("source/GyropadAndroid/app/build.gradle.kts")
           s = p.read_text()
-          # Remove duplicate license metadata from the four Bouncy Castle jars.
           if 'excludes += "META-INF/LICENSE.md"' not in s:
               s = s.replace('            excludes += "META-INF/versions/**/OSGI-INF/MANIFEST.MF"\n', '            excludes += "META-INF/versions/**/OSGI-INF/MANIFEST.MF"\n            excludes += "META-INF/LICENSE.md"\n')
-          # Kotlin 2.4+ requires the typed compilerOptions DSL.
           s = s.replace('    kotlinOptions { jvmTarget = "17" }\n', '')
           if "compilerOptions" not in s:
-              s = s.replace(
-                  '    defaultConfig {',
-                  '    kotlin {\n        compilerOptions {\n            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)\n        }\n    }\n\n    defaultConfig {'
-              )
+              s = s.replace('    defaultConfig {', '    kotlin {\n        compilerOptions {\n            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)\n        }\n    }\n\n    defaultConfig {')
           if "compileOptions" not in s:
-              s = s.replace(
-                  '    defaultConfig {',
-                  '    compileOptions {\n        sourceCompatibility = JavaVersion.VERSION_17\n        targetCompatibility = JavaVersion.VERSION_17\n    }\n    defaultConfig {'
-              )
+              s = s.replace('    defaultConfig {', '    compileOptions {\n        sourceCompatibility = JavaVersion.VERSION_17\n        targetCompatibility = JavaVersion.VERSION_17\n    }\n    defaultConfig {')
           p.write_text(s)
           print(p.read_text())
           PY
@@ -120,12 +112,20 @@ jobs:
 
       - name: Package Wireless ADB native helper
         run: |
-          HELPER=$(find source/GyropadAndroid/app/.cxx -type f -path "*/arm64-v8a/gamepad_uinputd" -print -quit)
-          test -n "$HELPER"
-          mkdir -p source/GyropadAndroid/app/src/main/assets
-          cp "$HELPER" source/GyropadAndroid/app/src/main/assets/gamepad_uinputd
-          chmod 755 source/GyropadAndroid/app/src/main/assets/gamepad_uinputd
-          gradle --no-daemon assembleDebug
+          set -euo pipefail
+          APP=source/GyropadAndroid/app
+          echo "Searching for CMake output gamepad_uinputd..."
+          find "$APP" -type f -name gamepad_uinputd -print
+          HELPER=$(find "$APP" -type f -name gamepad_uinputd -print -quit)
+          if [ -z "$HELPER" ]; then
+            echo "gamepad_uinputd was not found under $APP; CMake output listing follows:"
+            find "$APP/.cxx" "$APP/build/intermediates/cxx" -maxdepth 7 -type f 2>/dev/null | head -200 || true
+            exit 1
+          fi
+          mkdir -p "$APP/src/main/assets"
+          cp "$HELPER" "$APP/src/main/assets/gamepad_uinputd"
+          chmod 755 "$APP/src/main/assets/gamepad_uinputd"
+          gradle --no-daemon -p source/GyropadAndroid assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
