@@ -47,12 +47,26 @@ jobs:
           cp android-port/GyropadOverlayService.kt "$APP/src/main/java/com/gyropad/android/GyropadOverlayService.kt"
           cp android-port/MainActivity.kt "$APP/src/main/java/com/gyropad/android/MainActivity.kt"
           cp android-port/GamepadBridge.kt "$APP/src/main/java/com/gyropad/android/GamepadBridge.kt"
+          cp android-port/WirelessAdbBridge.kt "$APP/src/main/java/com/gyropad/android/WirelessAdbBridge.kt"
           cp android-port/GamepadUserService.java "$APP/src/main/java/com/gyropad/android/GamepadUserService.java"
           cp android-port/IGamepadService.aidl "$APP/src/main/aidl/com/gyropad/android/IGamepadService.aidl"
           cp android-port/native/CMakeLists.txt "$APP/src/main/cpp/CMakeLists.txt"
           cp android-port/native/gamepad_uinput.cpp "$APP/src/main/cpp/gamepad_uinput.cpp"
+          cp android-port/native/gamepad_uinputd.cpp "$APP/src/main/cpp/gamepad_uinputd.cpp"
           cp android-port/app-build.gradle.kts "$APP/build.gradle.kts"
           cp android-port/AndroidManifest.xml "$APP/src/main/AndroidManifest.xml"
+
+      - name: Add JitPack repository for embedded ADB client
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("source/GyropadAndroid/settings.gradle.kts")
+          s = p.read_text()
+          if "https://jitpack.io" not in s:
+              s = s.replace("repositories {", "repositories {\n        maven { url = uri(\"https://jitpack.io\") }")
+          p.write_text(s)
+          print(s)
+          PY
 
       - name: Configure Java and Kotlin JVM targets
         run: |
