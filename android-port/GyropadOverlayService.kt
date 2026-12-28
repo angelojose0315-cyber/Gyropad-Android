@@ -1,5 +1,7 @@
 package com.gyropad.android
 
+import android.util.Log
+
 import android.app.Service
 import android.content.Intent
 import android.content.res.Configuration
