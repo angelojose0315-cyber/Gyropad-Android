@@ -138,6 +138,18 @@ class LayoutEditorActivity : Activity() {
         })
         opacityBar = SeekBar(this).apply { max = 100; progress = 30 }
         settings.addView(opacityBar)
+
+        settings.addView(TextView(this).apply {
+            text = "ADVANCED TOUCHPAD AIMING"
+            textSize = 10f; typeface = Typeface.DEFAULT_BOLD
+            setTextColor(0xff9be2ff.toInt())
+            setPadding(0, dp(10), 0, dp(2))
+        })
+        addAimSlider(settings, "HORIZONTAL SENSITIVITY", "aim_sensitivity_x", .10f, 3.00f, .86f)
+        addAimSlider(settings, "VERTICAL SENSITIVITY", "aim_sensitivity_y", .10f, 3.00f, .76f)
+        addAimSlider(settings, "PRECISION / TRACKING CURVE", "aim_precision_curve", .80f, 1.60f, .98f)
+        addAimSlider(settings, "FLICK STRENGTH", "aim_flick_strength", 1.00f, 3.50f, 1.45f)
+        addAimSlider(settings, "FLICK ACTIVATION THRESHOLD", "aim_flick_threshold", .05f, .50f, .16f)
         root.addView(settings, LinearLayout.LayoutParams(-1, -2).apply {
             bottomMargin = dp(10)
         })
@@ -157,6 +169,31 @@ class LayoutEditorActivity : Activity() {
             if (!suppressSlider) controlViews[selectedKey]?.alpha = (it / 100f).coerceIn(.10f, 1f)
         })
         preview.post { buildPreview() }
+    }
+
+    private fun addAimSlider(
+        parent: LinearLayout, title: String, key: String,
+        minValue: Float, maxValue: Float, defaultValue: Float
+    ) {
+        val scale = 100
+        val current = prefs.getFloat(key, defaultValue).coerceIn(minValue, maxValue)
+        val valueLabel = TextView(this).apply {
+            text = "$title  ·  %.2f".format(current)
+            textSize = 9f
+            setTextColor(0xffaab8c7.toInt())
+            setPadding(0, dp(5), 0, 0)
+        }
+        parent.addView(valueLabel)
+        val slider = SeekBar(this).apply {
+            max = ((maxValue - minValue) * scale).roundToInt()
+            progress = ((current - minValue) * scale).roundToInt().coerceIn(0, max)
+        }
+        slider.setOnSeekBarChangeListener(listener { progress ->
+            val value = (minValue + progress / scale.toFloat()).coerceIn(minValue, maxValue)
+            prefs.edit().putFloat(key, value).apply()
+            valueLabel.text = "$title  ·  %.2f".format(value)
+        })
+        parent.addView(slider)
     }
 
     private fun action(label: String, primary: Boolean, callback: () -> Unit) = TextView(this).apply {
