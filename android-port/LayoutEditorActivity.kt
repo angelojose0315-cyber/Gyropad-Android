@@ -40,7 +40,7 @@ class LayoutEditorActivity : Activity() {
         "A" to "A", "B" to "B", "X" to "X", "Y" to "Y",
         "LB" to "LB", "RB" to "RB", "LT" to "LT", "RT" to "RT",
         "SELECT" to "SELECT", "START" to "START", "L3" to "L3", "R3" to "R3",
-        "UP" to "↑", "DOWN" to "↓", "LEFT" to "←", "RIGHT" to "→"
+        "UP" to "▲", "DOWN" to "▼", "LEFT" to "◀", "RIGHT" to "▶"
     )
     private data class Placement(val x: Float, val y: Float, val w: Float, val h: Float)
     private val defaults = mapOf(
@@ -406,13 +406,13 @@ class LayoutEditorActivity : Activity() {
             } else {
                 TextView(this).apply {
                     text = when (key) {
-                        "UP" -> "↑"; "DOWN" -> "↓"; "LEFT" -> "←"; "RIGHT" -> "→"
+                        "UP" -> "▲"; "DOWN" -> "▼"; "LEFT" -> "◀"; "RIGHT" -> "▶"
                         "SELECT" -> "▤"; "START" -> "☰"
                         else -> label
                     }
                     textSize = when (key) {
                         "AIM" -> 10f
-                        "UP", "DOWN", "LEFT", "RIGHT" -> 22f
+                        "UP", "DOWN", "LEFT", "RIGHT" -> 27f
                         "SELECT", "START" -> 17f
                         else -> 11f
                     }
@@ -512,15 +512,7 @@ class LayoutEditorActivity : Activity() {
         controlViews[selectedKey]?.let { applyPreviewRoundness(selectedKey, it) }
     }
 
-    private fun previewTint(key: String): Int = when (key) {
-        "A" -> 0xff65e69a.toInt(); "B" -> 0xffff7777.toInt()
-        "X" -> 0xff75baff.toInt(); "Y" -> 0xffffd36e.toInt()
-        "LB", "RB" -> 0xffa9dcff.toInt()
-        "LT", "RT" -> 0xffffc98b.toInt()
-        "SELECT", "START" -> 0xffe5edf7.toInt()
-        "L3", "R3" -> 0xffb8d9f2.toInt()
-        else -> 0xffeaf4ff.toInt()
-    }
+    private fun previewTint(key: String): Int = android.graphics.Color.WHITE
 
     private fun previewBackground(key: String): GradientDrawable {
         val radius = prefs.getInt("${key}_roundness", 50).coerceIn(0, 100) / 100f
