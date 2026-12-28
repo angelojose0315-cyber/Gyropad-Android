@@ -152,6 +152,7 @@ object GamepadBridge {
     @Synchronized fun setRight(x:Float,y:Float) { rx=x.coerceIn(-1f,1f); ry=y.coerceIn(-1f,1f); publish() }
     @Synchronized fun publishNeutral() { buttonMask=0; lx=0f; ly=0f; rx=0f; ry=0f; publish() }
     @Synchronized private fun publish() {
+        WirelessAdbBridge.sendState(buttonMask,lx,ly,rx,ry)
         try { remote?.sendState(buttonMask,lx,ly,rx,ry) }
         catch(t:Throwable) {
             status="Controller input channel failed: ${t.message}"
