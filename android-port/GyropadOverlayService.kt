@@ -455,7 +455,15 @@ class GyropadOverlayService : Service() {
         var bubbleDownX = 0f; var bubbleDownY = 0f
         var bubbleOriginX = b.x; var bubbleOriginY = b.y
         var bubbleMoved = false; var longPressTriggered = false
-        val longPress = Runnable { longPressTriggered = true; showLayoutEditor() }
+        val longPress = Runnable {
+            if (!bubbleMoved && !longPressTriggered && editorView == null) {
+                longPressTriggered = true
+                try { showLayoutEditor() } catch (error: RuntimeException) {
+                    android.util.Log.e("TouchpadOverlay", "Unable to open customization panel", error)
+                    editorView = null
+                }
+            }
+        }
         bubble.setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -574,6 +582,8 @@ class GyropadOverlayService : Service() {
     }
 
     private fun showLayoutEditor() {
+        if (editorView != null) return
+        try {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(16), dp(20), dp(12))
@@ -993,6 +1003,11 @@ class GyropadOverlayService : Service() {
             }
         }
         refresh()
+        } catch (error: RuntimeException) {
+            editorView?.let { attached -> try { wm.removeView(attached) } catch (_: RuntimeException) {} }
+            editorView = null
+            android.util.Log.e("TouchpadOverlay", "Customization panel failed to open", error)
+        }
     }
 
     private fun layoutSnapshot(): JSONObject {
