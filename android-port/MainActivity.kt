@@ -117,6 +117,16 @@ class MainActivity : Activity() {
             if (Settings.canDrawOverlays(this)) startService(Intent(this, GyropadOverlayService::class.java))
             else statusText.text = "Allow display-over-other-apps permission first."
         })
+        content.addView(actionButton("EDIT LAYOUT", "Open the customization panel directly from Touchpad", true) {
+            if (Settings.canDrawOverlays(this)) {
+                startService(Intent(this, GyropadOverlayService::class.java).apply {
+                    action = GyropadOverlayService.ACTION_OPEN_EDITOR
+                })
+            } else {
+                statusText.text = "Allow display-over-other-apps permission first."
+                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            }
+        })
         content.addView(actionButton("STOP CONTROLS", "Hide the overlay and release all inputs") {
             stopService(Intent(this, GyropadOverlayService::class.java))
             GamepadBridge.publishNeutral()
@@ -138,7 +148,7 @@ class MainActivity : Activity() {
             startActivityForResult(intent, IMPORT_LAYOUT_REQUEST)
         })
         val note = TextView(this).apply {
-            text = "TIP  ·  Long-press the floating gamepad to open the resizable editor. Move the panel out of the way, then drag, resize and tune controls without closing it."
+            text = "TIP  ·  Use EDIT LAYOUT here for direct access, or long-press the floating gamepad icon. Move the panel out of the way, then drag, resize and tune controls."
             textSize = 11f
             setTextColor(0xff8190a1.toInt())
             setPadding(dp(4), dp(20), dp(4), dp(8))
