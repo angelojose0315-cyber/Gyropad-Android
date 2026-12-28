@@ -77,15 +77,22 @@ class GyropadOverlayService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_OPEN_EDITOR) {
+            android.util.Log.i("TouchpadOverlay", "Received direct EDIT LAYOUT request")
             inputHandler.post {
-                if (Settings.canDrawOverlays(this)) {
-                    try {
-                        if (editorView == null) showLayoutEditor()
-                    } catch (error: RuntimeException) {
-                        android.util.Log.e("TouchpadOverlay", "Unable to open customization panel from app", error)
-                    }
-                } else {
+                if (!Settings.canDrawOverlays(this)) {
                     android.util.Log.e("TouchpadOverlay", "Overlay permission is missing; cannot open editor")
+                    return@post
+                }
+                try {
+                    if (!::wm.isInitialized) {
+                        wm = getSystemService(WINDOW_SERVICE) as WindowManager
+                    }
+                    if (controls.isEmpty()) buildOverlay()
+                    if (editorView == null) showLayoutEditor()
+                    android.util.Log.i("TouchpadOverlay", "Direct editor request processed; attached=" + (editorView != null))
+                } catch (error: Throwable) {
+                    android.util.Log.e("TouchpadOverlay", "Unable to open customization panel from app", error)
+                    editorView = null
                 }
             }
         }
@@ -301,8 +308,9 @@ class GyropadOverlayService : Service() {
                                 }
                             }
                             aimLastX = x; aimLastY = y; aimLastTime = e.eventTime
+                            // Keep the latest right-stick command active for the full finger contact.
+                            // The owning pointer's UP/CANCEL event below is the normal stop.
                             inputHandler.removeCallbacks(aimRecenter)
-                            inputHandler.postDelayed(aimRecenter, prefs.getFloat("aim_recenter_ms", 55f).roundToInt().toLong().coerceIn(15L, 200L))
                         }
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_UP -> {
