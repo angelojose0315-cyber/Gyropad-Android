@@ -1,5 +1,5 @@
 name: Build Gyropad Android APK
-# Rebuild after wildcard OSGi manifest exclusion
+# Rebuild after Bouncy Castle LICENSE.md packaging exclusion
 
 on:
   workflow_dispatch:
@@ -95,8 +95,10 @@ jobs:
           from pathlib import Path
           p = Path("source/GyropadAndroid/app/build.gradle.kts")
           s = p.read_text()
-          # Kotlin 2.4+ treats kotlinOptions.jvmTarget as an error.
-          # Use the typed compilerOptions DSL instead.
+          # Remove duplicate license metadata from the four Bouncy Castle jars.
+          if 'excludes += "META-INF/LICENSE.md"' not in s:
+              s = s.replace('            excludes += "META-INF/versions/**/OSGI-INF/MANIFEST.MF"\n', '            excludes += "META-INF/versions/**/OSGI-INF/MANIFEST.MF"\n            excludes += "META-INF/LICENSE.md"\n')
+          # Kotlin 2.4+ requires the typed compilerOptions DSL.
           s = s.replace('    kotlinOptions { jvmTarget = "17" }\n', '')
           if "compilerOptions" not in s:
               s = s.replace(
