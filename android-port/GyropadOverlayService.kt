@@ -414,14 +414,30 @@ class GyropadOverlayService : Service() {
         spinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels.values.toList())
         spinner.setSelection(keys.indexOf(selectedKey).coerceAtLeast(0))
         panel.addView(spinner)
-        val widthLabel = TextView(this).apply { setTextColor(Color.WHITE); text = "Control width" }
+        val widthLabel = TextView(this).apply { setTextColor(Color.WHITE); text = "Control width (up to full screen)" }
         panel.addView(widthLabel)
-        val width = SeekBar(this).apply { max = 600 }
+        val width = SeekBar(this).apply { max = 1000 }
         panel.addView(width)
-        val heightLabel = TextView(this).apply { setTextColor(Color.WHITE); text = "Control height" }
+        val heightLabel = TextView(this).apply { setTextColor(Color.WHITE); text = "Control height (up to full screen)" }
         panel.addView(heightLabel)
-        val height = SeekBar(this).apply { max = 600 }
+        val height = SeekBar(this).apply { max = 1000 }
         panel.addView(height)
+        val fullScreenPad = TextView(this).apply {
+            text = "SET TOUCHPAD TO FULL SCREEN"
+            setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            setPadding(dp(10), dp(12), dp(10), dp(12))
+            setOnClickListener {
+                selectedKey = "AIM"
+                spinner.setSelection(keys.indexOf("AIM"))
+                val v = controls.getValue("AIM")
+                val lp = v.layoutParams as WindowManager.LayoutParams
+                lp.x = 0; lp.y = 0
+                lp.width = screenWidth(); lp.height = screenHeight()
+                wm.updateViewLayout(v, lp)
+                refresh()
+            }
+        }
+        panel.addView(fullScreenPad)
         val xLabel = TextView(this).apply { setTextColor(Color.WHITE); text = "Horizontal position (0–1000)" }
         panel.addView(xLabel)
         val xPosition = SeekBar(this).apply { max = 1000 }
@@ -437,10 +453,10 @@ class GyropadOverlayService : Service() {
         fun refresh() {
             selectedKey = keys[spinner.selectedItemPosition]
             val lp = controls.getValue(selectedKey).layoutParams as WindowManager.LayoutParams
-            width.progress = lp.width.coerceIn(28, 628) - 28
-            height.progress = lp.height.coerceIn(28, 628) - 28
-            xPosition.progress = ((lp.x.toFloat() / max(1, screenWidth())) * 1000).roundToInt().coerceIn(0, 1000)
-            yPosition.progress = ((lp.y.toFloat() / max(1, screenHeight())) * 1000).roundToInt().coerceIn(0, 1000)
+            width.progress = ((lp.width.toFloat() / max(1, screenWidth())) * 1000).roundToInt().coerceIn(0, 1000)
+            height.progress = ((lp.height.toFloat() / max(1, screenHeight())) * 1000).roundToInt().coerceIn(0, 1000)
+            xPosition.progress = ((lp.x.toFloat() / max(1, screenWidth() - lp.width)) * 1000).roundToInt().coerceIn(0, 1000)
+            yPosition.progress = ((lp.y.toFloat() / max(1, screenHeight() - lp.height)) * 1000).roundToInt().coerceIn(0, 1000)
             opacity.progress = (prefs.getFloat("${selectedKey}_opacity", .30f) * 100).roundToInt()
         }
         spinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
@@ -450,8 +466,16 @@ class GyropadOverlayService : Service() {
         fun resize(which: String, value: Int) {
             val v = controls.getValue(selectedKey)
             val lp = v.layoutParams as WindowManager.LayoutParams
-            if (which == "width") lp.width = max(dp(28), value + 28) else lp.height = max(dp(28), value + 28)
+            if (which == "width") {
+                lp.width = max(dp(28), (screenWidth() * value / 1000f).roundToInt())
+            } else {
+                lp.height = max(dp(28), (screenHeight() * value / 1000f).roundToInt())
+            }
+            lp.x = lp.x.coerceIn(0, max(0, screenWidth() - lp.width))
+            lp.y = lp.y.coerceIn(0, max(0, screenHeight() - lp.height))
             wm.updateViewLayout(v, lp)
+            xPosition.progress = ((lp.x.toFloat() / max(1, screenWidth() - lp.width)) * 1000).roundToInt().coerceIn(0, 1000)
+            yPosition.progress = ((lp.y.toFloat() / max(1, screenHeight() - lp.height)) * 1000).roundToInt().coerceIn(0, 1000)
         }
         width.setOnSeekBarChangeListener(seekListener { resize("width", it) })
         height.setOnSeekBarChangeListener(seekListener { resize("height", it) })
