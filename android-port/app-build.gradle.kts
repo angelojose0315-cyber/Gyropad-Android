@@ -7,9 +7,7 @@ android {
     namespace = "com.gyropad.android"
     compileSdk = 35
 
-    buildFeatures {
-        aidl = true
-    }
+    buildFeatures { aidl = true }
 
     packaging {
         resources {
@@ -22,12 +20,10 @@ android {
         applicationId = "com.gyropad.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
-        externalNativeBuild {
-            cmake { cppFlags += listOf("-std=c++17") }
-        }
+        externalNativeBuild { cmake { cppFlags += listOf("-std=c++17") } }
     }
 
     compileOptions {
@@ -45,9 +41,6 @@ android {
 }
 
 dependencies {
-    implementation("dev.rikka.shizuku:api:13.1.5")
-    implementation("dev.rikka.shizuku:provider:13.1.5")
+    implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.aar"))))
     implementation("androidx.annotation:annotation:1.9.1")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
-    implementation("com.github.rhythmcache:adb-kt:v1.0.6")
 }
