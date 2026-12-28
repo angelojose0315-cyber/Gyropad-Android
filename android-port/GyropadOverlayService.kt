@@ -434,7 +434,7 @@ class GyropadOverlayService : Service() {
             text = "🎮"; textSize = 22f; gravity = Gravity.CENTER
             setTextColor(Color.WHITE); background = glass(50f, 0x99404b5a.toInt())
             elevation = dp(12).toFloat()
-            contentDescription = "Gyropad floating gamepad. Tap to show or hide controls; hold to customize; drag to move."
+            contentDescription = "Touchpad floating gamepad. Tap to show or hide controls; hold to customize; drag to move; hover for highlight."
         }
         val b = WindowManager.LayoutParams(dp(54), dp(54),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -484,6 +484,25 @@ class GyropadOverlayService : Service() {
                 else -> true
             }
         }
+        bubble.setOnHoverListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> {
+                    v.animate().cancel()
+                    v.animate().scaleX(1.14f).scaleY(1.14f).alpha(1f).setDuration(100L).start()
+                    v.background = glass(50f, 0xcc244c68.toInt()).apply {
+                        setStroke(dp(2), 0xff9be2ff.toInt())
+                    }
+                    true
+                }
+                MotionEvent.ACTION_HOVER_EXIT -> {
+                    v.animate().cancel()
+                    v.animate().scaleX(1f).scaleY(1f).alpha(.88f).setDuration(130L).start()
+                    v.background = glass(50f, 0x99404b5a.toInt())
+                    true
+                }
+                else -> false
+            }
+        }
         wm.addView(bubble, b); views.add(bubble)
     }
 
@@ -499,7 +518,12 @@ class GyropadOverlayService : Service() {
             }
             label.text = "R"
             label.textSize = 14f
-            label.alpha = .5f
+            label.alpha = .42f
+            aimKnob?.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0xbbd9efff.toInt())
+                setStroke(dp(2), 0xfff4fbff.toInt())
+            }
             aimKnob?.visibility = View.VISIBLE
             aimKnob?.translationX = 0f; aimKnob?.translationY = 0f
         } else {
@@ -507,6 +531,11 @@ class GyropadOverlayService : Service() {
             label.text = "AIM  •  SWIPE"
             label.textSize = 12f
             label.alpha = 1f
+            aimKnob?.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0x887edbff.toInt())
+                setStroke(dp(2), 0xccffffff.toInt())
+            }
             aimKnob?.visibility = View.GONE
             aimKnob?.translationX = 0f; aimKnob?.translationY = 0f
         }
@@ -541,7 +570,7 @@ class GyropadOverlayService : Service() {
             background = glass(22f, 0xee171b22.toInt())
         }
         val title = TextView(this).apply {
-            text = "⠿   GYROPAD  /  CUSTOMIZE"
+            text = "⠿   TOUCHPAD  /  CUSTOMIZE"
             textSize = 14f; setTextColor(Color.WHITE)
             setPadding(dp(4), dp(10), dp(4), dp(18))
             background = glass(12f, 0x332b3542)
@@ -793,14 +822,14 @@ class GyropadOverlayService : Service() {
 
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val moveHint = TextView(this).apply {
-            text = "Move mode lets you touch and drag any on-screen control directly. Drag this header to reposition the panel."
+            text = "FLOATING EDITOR  ·  Drag the header to move this panel. Drag the lower-right corner to resize it. The editor stays open while you position, resize and tune controls."
             textSize = 11f
             setTextColor(0xff9aabba.toInt())
             setPadding(dp(2), dp(8), dp(2), dp(10))
         }
         panel.addView(moveHint)
         val edit = TextView(this).apply {
-            text = "TOUCH & DRAG"; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            text = "MOVE CONTROLS"; setTextColor(Color.WHITE); gravity = Gravity.CENTER
             setPadding(dp(10), dp(12), dp(10), dp(12))
             setOnClickListener {
                 editMode = true
@@ -847,17 +876,30 @@ class GyropadOverlayService : Service() {
             elevation = dp(24).toFloat()
         }
         val panelLp = WindowManager.LayoutParams(
-            min((screenWidth() * .92f).roundToInt(), dp(620)),
-            (screenHeight() * .82f).roundToInt().coerceAtLeast(dp(260)),
+            prefs.getInt("editor_width", min((screenWidth() * .92f).roundToInt(), dp(620))).coerceIn(dp(260), screenWidth()),
+            prefs.getInt("editor_height", (screenHeight() * .72f).roundToInt()).coerceIn(dp(220), screenHeight()),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = dp(24) }
+        ).apply {
+            gravity = Gravity.TOP or Gravity.LEFT
+            x = prefs.getInt("editor_x", max(0, (screenWidth() - width) / 2)).coerceIn(0, max(0, screenWidth() - width))
+            y = prefs.getInt("editor_y", dp(24)).coerceIn(0, max(0, screenHeight() - height))
+        }
         editorView?.let { try { wm.removeView(it) } catch (_: Exception) {} }
+        val resizeGrip = TextView(this).apply {
+            text = "◢"
+            textSize = 19f
+            gravity = Gravity.CENTER
+            setTextColor(0xffb8dfff.toInt())
+            background = glass(10f, 0xee26384a.toInt())
+            contentDescription = "Resize customization panel"
+        }
+        editorRoot.addView(resizeGrip, FrameLayout.LayoutParams(dp(38), dp(38), Gravity.BOTTOM or Gravity.RIGHT))
         wm.addView(editorRoot, panelLp)
         editorView = editorRoot
         var panelDragX = 0f; var panelDragY = 0f
-        var panelOriginX = 0; var panelOriginY = dp(24)
+        var panelOriginX = panelLp.x; var panelOriginY = panelLp.y
         header.setOnTouchListener { _, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -868,9 +910,42 @@ class GyropadOverlayService : Service() {
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val attrs = editorRoot.layoutParams as WindowManager.LayoutParams
-                    attrs.x = panelOriginX + (event.rawX - panelDragX).roundToInt()
-                    attrs.y = (panelOriginY + (event.rawY - panelDragY).roundToInt()).coerceIn(0, max(0, screenHeight() - dp(180)))
+                    attrs.x = (panelOriginX + (event.rawX - panelDragX).roundToInt()).coerceIn(0, max(0, screenWidth() - attrs.width))
+                    attrs.y = (panelOriginY + (event.rawY - panelDragY).roundToInt()).coerceIn(0, max(0, screenHeight() - attrs.height))
                     wm.updateViewLayout(editorRoot, attrs)
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    val attrs = editorRoot.layoutParams as WindowManager.LayoutParams
+                    prefs.edit().putInt("editor_x", attrs.x).putInt("editor_y", attrs.y).commit()
+                    true
+                }
+                else -> true
+            }
+        }
+        var resizeStartX = 0f; var resizeStartY = 0f
+        var resizeStartWidth = panelLp.width; var resizeStartHeight = panelLp.height
+        resizeGrip.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    resizeStartX = event.rawX; resizeStartY = event.rawY
+                    val attrs = editorRoot.layoutParams as WindowManager.LayoutParams
+                    resizeStartWidth = attrs.width; resizeStartHeight = attrs.height
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val attrs = editorRoot.layoutParams as WindowManager.LayoutParams
+                    attrs.width = (resizeStartWidth + event.rawX - resizeStartX).roundToInt().coerceIn(dp(260), screenWidth())
+                    attrs.height = (resizeStartHeight + event.rawY - resizeStartY).roundToInt().coerceIn(dp(220), screenHeight())
+                    attrs.x = attrs.x.coerceIn(0, max(0, screenWidth() - attrs.width))
+                    attrs.y = attrs.y.coerceIn(0, max(0, screenHeight() - attrs.height))
+                    wm.updateViewLayout(editorRoot, attrs)
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    val attrs = editorRoot.layoutParams as WindowManager.LayoutParams
+                    prefs.edit().putInt("editor_width", attrs.width).putInt("editor_height", attrs.height)
+                        .putInt("editor_x", attrs.x).putInt("editor_y", attrs.y).commit()
                     true
                 }
                 else -> true
