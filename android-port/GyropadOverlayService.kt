@@ -246,16 +246,17 @@ class GyropadOverlayService : Service() {
                                 val sy = prefs.getFloat("aim_sensitivity_y", .76f)
                                 val curve = prefs.getFloat("aim_precision_curve", .98f)
                                 val flick = prefs.getFloat("aim_flick_strength", 1.45f)
+                                val threshold = prefs.getFloat("aim_flick_threshold", .14f)
                                 GamepadBridge.setRight(
-                                    aimAxis(dx / density, distance, sx, curve, flick),
-                                    aimAxis(dy / density, distance, sy, curve, flick)
+                                    aimAxis(dx / density, sx, curve, flick, threshold),
+                                    aimAxis(dy / density, sy, curve, flick, threshold)
                                 )
                                 aimLastX = x; aimLastY = y; aimLastTime = e.eventTime
                             } else {
                                 aimLastX = x; aimLastY = y
                             }
                             inputHandler.removeCallbacks(aimRecenter)
-                            inputHandler.postDelayed(aimRecenter, 38L)
+                            inputHandler.postDelayed(aimRecenter, 55L)
                         }
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_UP -> {
@@ -356,16 +357,17 @@ class GyropadOverlayService : Service() {
         else -> 0
     }
 
-    // Match Gyropad Glass 2.3.0: relative travel (not velocity) drives the
-    // right stick, with a precision curve and distance-based flick boost.
-    private fun aimAxis(delta: Float, sampleDistance: Float, sensitivity: Float,
-                        curve: Float, flickStrength: Float): Float {
-        val raw = delta * sensitivity / 28f
+    // Glass 2.3.1 touch response: relative travel drives the stick, with a
+    // precision curve and configurable flick threshold. Event-time scaling is
+    // intentionally omitted to prevent MotionEvent batching from causing jitter.
+    private fun aimAxis(delta: Float, sensitivity: Float, curve: Float,
+                        flickStrength: Float, flickThreshold: Float): Float {
+        val raw = delta * sensitivity / 50f
         val magnitude = kotlin.math.abs(raw)
-        if (magnitude < .0008f) return 0f
+        if (magnitude < .0018f) return 0f
         val precise = magnitude.coerceIn(0f, 1f).pow(curve.coerceIn(.80f, 1.60f))
-        val flickAmount = ((sampleDistance - 5f) / 32f).coerceIn(0f, 1f)
-        val boost = 1f + (flickStrength.coerceIn(1f, 2.2f) - 1f) * flickAmount
+        val flickAmount = ((magnitude - flickThreshold.coerceIn(.05f, .50f)) / .46f).coerceIn(0f, 1f)
+        val boost = 1f + (flickStrength.coerceIn(1f, 3.5f) - 1f) * flickAmount
         return kotlin.math.sign(raw) * (precise * boost).coerceIn(0f, 1f)
     }
 
@@ -540,7 +542,7 @@ class GyropadOverlayService : Service() {
         addAimPreference(panel, "Horizontal sensitivity", "aim_sensitivity_x", .10f, 3.00f, 290, .86f)
         addAimPreference(panel, "Vertical sensitivity", "aim_sensitivity_y", .10f, 3.00f, 290, .76f)
         addAimPreference(panel, "Tracking / micro-aim response", "aim_precision_curve", .80f, 1.60f, 80, .98f)
-        addAimPreference(panel, "Flick strength / boost", "aim_flick_strength", 1.00f, 2.20f, 50, 1.45f)
+        addAimPreference(panel, "Flick strength / boost", "aim_flick_strength", 1.00f, 3.50f, 50, 1.45f)
         addAimPreference(panel, "Flick activation threshold", "aim_flick_threshold", .05f, .50f, 45, .14f)
 
         // Named profiles preserve the complete native layout and aim calibration.
