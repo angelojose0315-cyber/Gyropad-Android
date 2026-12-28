@@ -15,6 +15,7 @@ static bool emit(int fd, unsigned short type, unsigned short code, int value) {
     return write(fd, &ev, sizeof(ev)) == sizeof(ev);
 }
 static int axis(float v) { return (int)std::lround(std::max(-1.0f, std::min(1.0f, v)) * 32767.0f); }
+static int trigger(float v) { return (int)std::lround(std::max(0.0f, std::min(1.0f, v)) * 255.0f); }
 
 extern "C" JNIEXPORT jint JNICALL
 Java_com_gyropad_android_GamepadUserService_nativeCreate(JNIEnv*, jobject) {
@@ -23,10 +24,11 @@ Java_com_gyropad_android_GamepadUserService_nativeCreate(JNIEnv*, jobject) {
     if (ioctl(fd, UI_SET_EVBIT, EV_KEY) < 0 || ioctl(fd, UI_SET_EVBIT, EV_ABS) < 0) {
         int error = errno; close(fd); return -error;
     }
-    const int keys[] = {BTN_SOUTH, BTN_EAST, BTN_WEST, BTN_NORTH, BTN_TL, BTN_TR, BTN_TL2, BTN_TR2,
-        BTN_SELECT, BTN_START, BTN_THUMBL, BTN_THUMBR, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT};
+    const int keys[] = {BTN_SOUTH, BTN_EAST, BTN_NORTH, BTN_WEST, BTN_TL, BTN_TR,
+        BTN_SELECT, BTN_START, BTN_THUMBL, BTN_THUMBR,
+        BTN_DPAD_UP, BTN_DPAD_DOWN, BTN_DPAD_LEFT, BTN_DPAD_RIGHT};
     for (int k : keys) if (ioctl(fd, UI_SET_KEYBIT, k) < 0) { int error = errno; close(fd); return -error; }
-    const int axes[] = {ABS_X, ABS_Y, ABS_RX, ABS_RY, ABS_HAT0X, ABS_HAT0Y};
+    const int axes[] = {ABS_X, ABS_Y, ABS_RX, ABS_RY, ABS_Z, ABS_RZ, ABS_HAT0X, ABS_HAT0Y};
     for (int a : axes) if (ioctl(fd, UI_SET_ABSBIT, a) < 0) { int error = errno; close(fd); return -error; }
 
     uinput_user_dev dev{};
@@ -35,6 +37,7 @@ Java_com_gyropad_android_GamepadUserService_nativeCreate(JNIEnv*, jobject) {
     for (int a : {ABS_X, ABS_Y, ABS_RX, ABS_RY}) {
         dev.absmin[a] = -32768; dev.absmax[a] = 32767; dev.absfuzz[a] = 16; dev.absflat[a] = 128;
     }
+    for (int a : {ABS_Z, ABS_RZ}) { dev.absmin[a] = 0; dev.absmax[a] = 255; }
     for (int a : {ABS_HAT0X, ABS_HAT0Y}) { dev.absmin[a] = -1; dev.absmax[a] = 1; }
     if (write(fd, &dev, sizeof(dev)) != sizeof(dev) || ioctl(fd, UI_DEV_CREATE) < 0) {
         int error = errno; close(fd); return -error;
@@ -45,16 +48,20 @@ Java_com_gyropad_android_GamepadUserService_nativeCreate(JNIEnv*, jobject) {
 
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_gyropad_android_GamepadUserService_nativeSend(JNIEnv*, jobject, jint fd, jint mask,
-        jfloat lx, jfloat ly, jfloat rx, jfloat ry) {
+        jfloat lx, jfloat ly, jfloat rx, jfloat ry, jfloat lt, jfloat rt) {
     if (fd < 0) return JNI_FALSE;
-    const int keyCodes[] = {BTN_SOUTH, BTN_EAST, BTN_WEST, BTN_NORTH, BTN_TL, BTN_TR, BTN_TL2, BTN_TR2,
-        BTN_SELECT, BTN_START, BTN_THUMBL, BTN_THUMBR, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT};
+    const int keyCodes[] = {BTN_SOUTH, BTN_EAST, BTN_NORTH, BTN_WEST, BTN_TL, BTN_TR,
+        BTN_SELECT, BTN_START, BTN_THUMBL, BTN_THUMBR,
+        BTN_DPAD_UP, BTN_DPAD_DOWN, BTN_DPAD_LEFT, BTN_DPAD_RIGHT};
+    const int maskBits[] = {0,1,2,3,4,5,8,9,10,11,12,13,14,15};
     bool ok = true;
-    for (int i = 0; i < 16; ++i) ok &= emit(fd, EV_KEY, keyCodes[i], (mask >> i) & 1);
+    for (int i = 0; i < 14; ++i) ok &= emit(fd, EV_KEY, keyCodes[i], (mask >> maskBits[i]) & 1);
     ok &= emit(fd, EV_ABS, ABS_X, axis(lx));
     ok &= emit(fd, EV_ABS, ABS_Y, axis(ly));
     ok &= emit(fd, EV_ABS, ABS_RX, axis(rx));
     ok &= emit(fd, EV_ABS, ABS_RY, axis(ry));
+    ok &= emit(fd, EV_ABS, ABS_Z, trigger(lt));
+    ok &= emit(fd, EV_ABS, ABS_RZ, trigger(rt));
     const int hx = ((mask >> 15) & 1) - ((mask >> 14) & 1);
     const int hy = ((mask >> 13) & 1) - ((mask >> 12) & 1);
     ok &= emit(fd, EV_ABS, ABS_HAT0X, hx);
