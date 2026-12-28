@@ -705,9 +705,16 @@ class GyropadOverlayService : Service() {
         panel.addView(diagnosticsToggle)
 
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val moveHint = TextView(this).apply {
+            text = "Move mode lets you touch and drag any on-screen control directly. Drag this header to reposition the panel."
+            textSize = 11f
+            setTextColor(0xff9aabba.toInt())
+            setPadding(dp(2), dp(8), dp(2), dp(10))
+        }
+        panel.addView(moveHint)
         lateinit var dialog: AlertDialog
         val edit = TextView(this).apply {
-            text = "MOVE CONTROLS"; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            text = "TOUCH & DRAG"; setTextColor(Color.WHITE); gravity = Gravity.CENTER
             setPadding(dp(10), dp(12), dp(10), dp(12))
             setOnClickListener {
                 editMode = true
