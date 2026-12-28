@@ -436,10 +436,10 @@ class GyropadOverlayService : Service() {
         addControl("LEFT_STICK", stick)
 
         listOf("UP" to "↑", "DOWN" to "↓", "LEFT" to "←", "RIGHT" to "→").forEach { (key, glyph) ->
-            addControl(key, buttonView(glyph, true))
+            addControl(key, buttonView(glyph, true, key))
         }
         listOf("A", "B", "X", "Y", "LB", "RB", "LT", "RT", "SELECT", "START", "L3", "R3").forEach {
-            addControl(it, buttonView(it, false))
+            addControl(it, buttonView(it, false, it))
         }
 
         val bubble = TextView(this).apply {
@@ -553,12 +553,12 @@ class GyropadOverlayService : Service() {
         }
     }
 
-    private fun buttonView(label: String, dpad: Boolean): View = TextView(this).apply {
+    private fun buttonView(label: String, dpad: Boolean, key: String = label): View = TextView(this).apply {
         text = label
         textSize = if (dpad) 23f else if (label.length > 1) 11f else 18f
         gravity = Gravity.CENTER
         setTextColor(Color.WHITE)
-        background = glass(prefs.getInt("${label}_roundness", 50) * .30f,
+        background = glass(prefs.getInt("${key}_roundness", 50) * .30f,
             if (dpad) 0x443c4654 else 0x553c4654)
     }
 
