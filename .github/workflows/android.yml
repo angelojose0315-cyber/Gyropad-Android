@@ -44,6 +44,7 @@ jobs:
         run: |
           find source/GyropadAndroid/app/src -type f | sort
           grep -RInE 'class .*Activity|class .*Service|layout|Overlay|WindowManager|TextView|Compose|Shizuku' source/GyropadAndroid/app/src --include='*.kt' --include='*.java' --include='*.xml' | head -240
+          for f in source/GyropadAndroid/app/src/main/java/com/gyropad/android/*.kt; do echo "===== $f ====="; sed -n '1,260p' "$f"; done
 
       - name: Configure Java and Kotlin JVM targets
         run: |
