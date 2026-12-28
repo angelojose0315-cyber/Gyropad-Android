@@ -592,40 +592,6 @@ class GyropadOverlayService : Service() {
             }
         }
         wm.addView(bubble, b); views.add(bubble)
-
-        // Dedicated editor entry point: a normal clickable overlay, independent
-        // from the draggable gamepad bubble's gesture handling.
-        val editHandle = TextView(this).apply {
-            text = "EDIT"
-            textSize = 12f
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            setTextColor(0xff07131f.toInt())
-            background = glass(14f, 0xff8bd5ff.toInt())
-            elevation = dp(12).toFloat()
-            contentDescription = "Open layout customization"
-            isClickable = true
-            isFocusable = false
-            setOnClickListener {
-                try {
-                    showLayoutEditor()
-                } catch (error: RuntimeException) {
-                    android.util.Log.e("TouchpadOverlay", "Unable to open layout editor from dedicated EDIT button", error)
-                }
-            }
-        }
-        val editLp = WindowManager.LayoutParams(
-            dp(66), dp(42),
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.RIGHT
-            x = dp(10)
-            y = dp(142)
-        }
-        wm.addView(editHandle, editLp)
-        views.add(editHandle)
     }
 
     private fun updateAimAppearance() {
