@@ -62,6 +62,9 @@ class LayoutEditorActivity : Activity() {
         "L3" to Placement(.045f,.79f,.045f,.09f)
     )
     private var selectedKey = "AIM"
+    private lateinit var aimSettingsScroll: ScrollView
+    private lateinit var aimSettingsToggle: TextView
+    private var setEditorPanelExpanded: ((Boolean) -> Unit)? = null
     private var suppressSlider = false
     private var previewWidth = 1
     private var previewHeight = 1
@@ -216,23 +219,23 @@ class LayoutEditorActivity : Activity() {
         addAimSlider(advancedPanel, "FLICK ACTIVATION THRESHOLD", "aim_flick_threshold", .05f, .50f, .16f)
         addAimSlider(advancedPanel, "LEFT STICK DEAD ZONE", "left_stick_deadzone", 0f, .30f, .12f)
         addIntAimSlider(advancedPanel, "AIM RECENTER DELAY (MS)", "aim_recenter_delay_ms", 20, 150, 38)
-        val advancedToggle = action("AIM SETTINGS  ▾", false) { }
-        val advancedScroll = ScrollView(this).apply {
+        aimSettingsToggle = action("AIM SETTINGS  ▾", false) { }
+        aimSettingsScroll = ScrollView(this).apply {
             visibility = View.GONE
             isFillViewport = false
             clipToPadding = false
             addView(advancedPanel)
         }
-        advancedToggle.setOnClickListener {
-            val opening = advancedScroll.visibility != View.VISIBLE
-            advancedScroll.visibility = if (opening) View.VISIBLE else View.GONE
-            advancedToggle.text = if (opening) "AIM SETTINGS  ▴" else "AIM SETTINGS  ▾"
+        aimSettingsToggle.setOnClickListener {
+            val opening = aimSettingsScroll.visibility != View.VISIBLE
+            aimSettingsScroll.visibility = if (opening) View.VISIBLE else View.GONE
+            aimSettingsToggle.text = if (opening) "AIM SETTINGS  ▴" else "AIM SETTINGS  ▾"
         }
-        settings.addView(advancedToggle, LinearLayout.LayoutParams(-1, dp(36)).apply {
+        settings.addView(aimSettingsToggle, LinearLayout.LayoutParams(-1, dp(36)).apply {
             topMargin = dp(6)
         })
         editorPanel.addView(settings)
-        editorPanel.addView(advancedScroll, LinearLayout.LayoutParams(-1, dp(150)).apply { bottomMargin = dp(6) })
+        editorPanel.addView(aimSettingsScroll, LinearLayout.LayoutParams(-1, dp(150)).apply { bottomMargin = dp(6) })
 
 
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -281,6 +284,7 @@ class LayoutEditorActivity : Activity() {
                 editorPanel.animate().translationY(if (expanded) 0f else hidden).setDuration(180).start()
             }
         }
+        setEditorPanelExpanded = ::setPanelExpanded
         var dragStartY = 0f
         var panelStartTranslation = 0f
         grip.setOnClickListener { setPanelExpanded(!panelExpanded) }
@@ -398,7 +402,7 @@ class LayoutEditorActivity : Activity() {
             view.setOnTouchListener { v, event ->
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
-                        select(key)
+                        select(key, revealAimSettings = key == "AIM")
                         if (key in lockedControls) return@setOnTouchListener true
                         recordUndo()
                         val params = v.layoutParams as FrameLayout.LayoutParams
@@ -428,8 +432,13 @@ class LayoutEditorActivity : Activity() {
         select(selectedKey)
     }
 
-    private fun select(key: String) {
+    private fun select(key: String, revealAimSettings: Boolean = false) {
         selectedKey = key
+        if (key == "AIM" && revealAimSettings) {
+            aimSettingsScroll.visibility = View.VISIBLE
+            aimSettingsToggle.text = "AIM SETTINGS  ▴"
+            setEditorPanelExpanded?.invoke(true)
+        }
         controlViews.forEach { (id, view) ->
             view.background = card(
                 if (id == key) 0x99518fb0.toInt() else if (id == "AIM") 0x443b91b8 else 0x66505f70,
