@@ -46,6 +46,8 @@ class GyropadOverlayService : Service() {
     private var aimLastY = 0f
     private var aimPointer = -1
     private var aimLastTime = 0L
+    private var aimDownX = 0f
+    private var aimDownY = 0f
     private val inputHandler = Handler(Looper.getMainLooper())
     private val aimRecenter = Runnable { if (aimPointer >= 0) GamepadBridge.setRight(0f, 0f) }
     private var stickPointer = -1
@@ -214,6 +216,8 @@ class GyropadOverlayService : Service() {
                         aimLastX = e.getX(e.actionIndex) + (view.layoutParams as WindowManager.LayoutParams).x
                         aimLastY = e.getY(e.actionIndex) + (view.layoutParams as WindowManager.LayoutParams).y
                         aimLastTime = e.eventTime
+                        aimDownX = aimLastX
+                        aimDownY = aimLastY
                         inputHandler.removeCallbacks(aimRecenter)
                         GamepadBridge.setRight(0f, 0f)
                         view.alpha = .22f
@@ -238,23 +242,30 @@ class GyropadOverlayService : Service() {
                             dx += x - aimLastX
                             dy += y - aimLastY
                             val density = resources.displayMetrics.density.coerceAtLeast(1f)
-                            // Browser clientX/clientY are CSS pixels; Android MotionEvent
-                            // coordinates are physical pixels. Normalize to dp for parity.
-                            val distance = kotlin.math.sqrt(dx * dx + dy * dy) / density
-                            if (distance >= .25f) {
-                                val sx = prefs.getFloat("aim_sensitivity_x", .86f)
-                                val sy = prefs.getFloat("aim_sensitivity_y", .76f)
-                                val curve = prefs.getFloat("aim_precision_curve", .98f)
-                                val flick = prefs.getFloat("aim_flick_strength", 1.45f)
-                                val threshold = prefs.getFloat("aim_flick_threshold", .14f)
-                                GamepadBridge.setRight(
-                                    aimAxis(dx / density, sx, curve, flick, threshold),
-                                    aimAxis(dy / density, sy, curve, flick, threshold)
-                                )
-                                aimLastX = x; aimLastY = y; aimLastTime = e.eventTime
+                            val mode = prefs.getString("aim_mode", "touchpad") ?: "touchpad"
+                            if (mode == "right_stick") {
+                                val radius = (min(view.width, view.height) * .42f).coerceAtLeast(dp(24).toFloat())
+                                val nx = ((x - aimDownX) / radius).coerceIn(-1f, 1f)
+                                val ny = ((y - aimDownY) / radius).coerceIn(-1f, 1f)
+                                val magnitude = kotlin.math.sqrt(nx * nx + ny * ny).coerceAtLeast(1f)
+                                val scale = min(1f, 1f / magnitude)
+                                GamepadBridge.setRight(nx * scale, ny * scale)
                             } else {
-                                aimLastX = x; aimLastY = y
+                                // Normalize physical pixels to dp to keep aim speed consistent across densities.
+                                val distance = kotlin.math.sqrt(dx * dx + dy * dy) / density
+                                if (distance >= .25f) {
+                                    val sx = prefs.getFloat("aim_sensitivity_x", .86f)
+                                    val sy = prefs.getFloat("aim_sensitivity_y", .76f)
+                                    val curve = prefs.getFloat("aim_precision_curve", .98f)
+                                    val flick = prefs.getFloat("aim_flick_strength", 1.45f)
+                                    val threshold = prefs.getFloat("aim_flick_threshold", .14f)
+                                    GamepadBridge.setRight(
+                                        aimAxis(dx / density, sx, curve, flick, threshold),
+                                        aimAxis(dy / density, sy, curve, flick, threshold)
+                                    )
+                                }
                             }
+                            aimLastX = x; aimLastY = y; aimLastTime = e.eventTime
                             inputHandler.removeCallbacks(aimRecenter)
                             inputHandler.postDelayed(aimRecenter, 55L)
                         }
@@ -444,9 +455,10 @@ class GyropadOverlayService : Service() {
             background = glass(22f, 0xee171b22.toInt())
         }
         val title = TextView(this).apply {
-            text = "CONTROL CUSTOMIZATION"
-            textSize = 15f; setTextColor(Color.WHITE)
-            setPadding(0, 0, 0, dp(12))
+            text = "⠿   GYROPAD  /  CUSTOMIZE"
+            textSize = 14f; setTextColor(Color.WHITE)
+            setPadding(dp(4), dp(10), dp(4), dp(18))
+            background = glass(12f, 0x332b3542)
         }
         panel.addView(title)
         val spinner = Spinner(this)
@@ -539,6 +551,26 @@ class GyropadOverlayService : Service() {
             setPadding(0, dp(14), 0, dp(4))
         }
         panel.addView(aimTitle)
+        val aimModeLabel = TextView(this).apply {
+            text = "RIGHT AIM INPUT MODE"
+            setTextColor(0xffcbd5e1.toInt()); textSize = 12f
+            setPadding(0, dp(8), 0, dp(4))
+        }
+        panel.addView(aimModeLabel)
+        val aimMode = Spinner(this)
+        aimMode.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item,
+            listOf("Swipe touchpad", "Traditional right stick"))
+        aimMode.setSelection(if ((prefs.getString("aim_mode", "touchpad") ?: "touchpad") == "right_stick") 1 else 0)
+        aimMode.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                prefs.edit().putString("aim_mode", if (position == 1) "right_stick" else "touchpad").apply()
+                inputHandler.removeCallbacks(aimRecenter)
+                GamepadBridge.setRight(0f, 0f)
+                aimPointer = -1
+            }
+        }
+        panel.addView(aimMode)
         addAimPreference(panel, "Horizontal sensitivity", "aim_sensitivity_x", .10f, 3.00f, 290, .86f)
         addAimPreference(panel, "Vertical sensitivity", "aim_sensitivity_y", .10f, 3.00f, 290, .76f)
         addAimPreference(panel, "Tracking / micro-aim response", "aim_precision_curve", .80f, 1.60f, 80, .98f)
@@ -709,6 +741,32 @@ class GyropadOverlayService : Service() {
             min((screenWidth() * .92f).roundToInt(), dp(620)),
             (screenHeight() * .88f).roundToInt().coerceAtLeast(dp(240))
         )
+        dialog.window?.let { window ->
+            window.setBackgroundDrawableResource(android.R.color.transparent)
+            window.attributes = window.attributes.apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = dp(32) }
+        }
+        var panelDragX = 0f
+        var panelDragY = 0f
+        var panelWindowX = 0
+        var panelWindowY = dp(32)
+        title.setOnTouchListener { _, event ->
+            val window = dialog.window ?: return@setOnTouchListener true
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    panelDragX = event.rawX; panelDragY = event.rawY
+                    panelWindowX = window.attributes.x; panelWindowY = window.attributes.y
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val attrs = window.attributes
+                    attrs.x = panelWindowX + (event.rawX - panelDragX).roundToInt()
+                    attrs.y = (panelWindowY + (event.rawY - panelDragY).roundToInt()).coerceIn(0, max(0, screenHeight() - dp(160)))
+                    window.attributes = attrs
+                    true
+                }
+                else -> true
+            }
+        }
         refresh()
     }
 
