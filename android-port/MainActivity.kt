@@ -91,6 +91,6 @@ class MainActivity : Activity() {
         val shizuku=try { if(Shizuku.pingBinder()) "running" else "not running" } catch(_:Throwable) { "unavailable" }
         statusText.text="Wireless ADB: ${WirelessAdbBridge.status}\nShizuku: $shizuku\nController: ${GamepadBridge.status}"
     }
-    private fun field(hintText:String,value:String)=EditText(this).apply { hint=hintText;setText(value);singleLine=true;textSize=14f }
+    private fun field(hintText:String,value:String)=EditText(this).apply { hint=hintText;setText(value);isSingleLine=true;textSize=14f }
     private fun actionButton(label:String,action:()->Unit)=Button(this).apply { text=label;isAllCaps=false;setOnClickListener { action() } }
 }
