@@ -192,6 +192,18 @@ class LayoutEditorActivity : Activity() {
             setTextColor(0xff9be2ff.toInt())
             setPadding(0, dp(10), 0, dp(2))
         })
+        val aimModeButton = action("AIM MODE: SWIPE TOUCHPAD", false) { }
+        fun refreshAimModeLabel() {
+            val mode = prefs.getString("aim_mode", "touchpad") ?: "touchpad"
+            aimModeButton.text = if (mode == "right_stick") "AIM MODE: RIGHT STICK" else "AIM MODE: SWIPE TOUCHPAD"
+        }
+        aimModeButton.setOnClickListener {
+            val next = if ((prefs.getString("aim_mode", "touchpad") ?: "touchpad") == "right_stick") "touchpad" else "right_stick"
+            prefs.edit().putString("aim_mode", next).apply()
+            refreshAimModeLabel()
+        }
+        refreshAimModeLabel()
+        settings.addView(aimModeButton, LinearLayout.LayoutParams(-1, dp(38)).apply { bottomMargin = dp(4) })
         addAimSlider(settings, "HORIZONTAL SENSITIVITY", "aim_sensitivity_x", .10f, 3.00f, .86f)
         addAimSlider(settings, "VERTICAL SENSITIVITY", "aim_sensitivity_y", .10f, 3.00f, .76f)
         addAimSlider(settings, "PRECISION / TRACKING CURVE", "aim_precision_curve", .80f, 1.60f, .98f)
