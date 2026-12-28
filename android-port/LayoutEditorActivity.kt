@@ -30,9 +30,11 @@ class LayoutEditorActivity : Activity() {
     private val prefs by lazy { getSharedPreferences("gamepad_layout", MODE_PRIVATE) }
     private lateinit var preview: FrameLayout
     private lateinit var selectedLabel: TextView
-    private lateinit var sizeBar: SeekBar
+    private lateinit var widthBar: SeekBar
+    private lateinit var heightBar: SeekBar
+    private lateinit var roundnessBar: SeekBar
     private lateinit var opacityBar: SeekBar
-    private val controlViews = linkedMapOf<String, TextView>()
+    private val controlViews = linkedMapOf<String, View>()
     private val labels = linkedMapOf(
         "AIM" to "AIM", "LEFT_STICK" to "L-STICK",
         "A" to "A", "B" to "B", "X" to "X", "Y" to "Y",
@@ -64,7 +66,6 @@ class LayoutEditorActivity : Activity() {
     private var selectedKey = "AIM"
     private lateinit var aimSettingsScroll: ScrollView
     private lateinit var aimSettingsToggle: TextView
-    private var setEditorPanelExpanded: ((Boolean) -> Unit)? = null
     private var suppressSlider = false
     private var previewWidth = 1
     private var previewHeight = 1
@@ -136,18 +137,18 @@ class LayoutEditorActivity : Activity() {
         val root = FrameLayout(this).apply { setBackgroundColor(0xff0b1018.toInt()) }
         val editorPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(8), dp(12), dp(10))
+            setPadding(dp(8), dp(4), dp(8), dp(6))
             background = card(0xf015202d.toInt(), 0x667edbff)
             elevation = dp(18).toFloat()
         }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(12))
+            setPadding(0, 0, 0, dp(5))
         }
         val heading = TextView(this).apply {
-            text = "LAYOUT STUDIO\nDrag controls to arrange your screen"
-            textSize = 17f
+            text = "LAYOUT STUDIO · Drag controls to arrange"
+            textSize = 14f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(0xfff0f6fc.toInt())
         }
@@ -156,7 +157,7 @@ class LayoutEditorActivity : Activity() {
             text = "×"; textSize = 28f; gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
             setOnClickListener { finishAndRestore(false) }
-        }, LinearLayout.LayoutParams(dp(42), dp(48)))
+        }, LinearLayout.LayoutParams(dp(34), dp(34)))
         editorPanel.addView(header)
 
         preview = FrameLayout(this).apply {
@@ -168,7 +169,7 @@ class LayoutEditorActivity : Activity() {
 
         val settings = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(10), dp(14), dp(8))
+            setPadding(dp(9), dp(4), dp(9), dp(3))
             background = card(0xff141e2a.toInt())
         }
         selectedLabel = TextView(this).apply {
@@ -176,12 +177,16 @@ class LayoutEditorActivity : Activity() {
             setTextColor(0xff9be2ff.toInt())
         }
         settings.addView(selectedLabel)
-        settings.addView(TextView(this).apply {
-            text = "CONTROL SIZE"; textSize = 9f; setTextColor(0xff8d9cad.toInt())
-            setPadding(0, dp(8), 0, 0)
-        })
-        sizeBar = SeekBar(this).apply { max = 150; progress = 50 }
-        settings.addView(sizeBar)
+        fun geometryBar(title: String): SeekBar {
+            settings.addView(TextView(this).apply {
+                text = title; textSize = 8f; setTextColor(0xff8d9cad.toInt())
+                setPadding(0, dp(2), 0, 0)
+            })
+            return SeekBar(this).apply { max = 100; progress = 50 }.also { settings.addView(it) }
+        }
+        widthBar = geometryBar("WIDTH")
+        heightBar = geometryBar("HEIGHT")
+        roundnessBar = geometryBar("BUTTON ROUNDNESS")
         settings.addView(TextView(this).apply {
             text = "OPACITY"; textSize = 9f; setTextColor(0xff8d9cad.toInt())
             setPadding(0, dp(4), 0, 0)
@@ -235,16 +240,16 @@ class LayoutEditorActivity : Activity() {
             topMargin = dp(6)
         })
         editorPanel.addView(settings)
-        editorPanel.addView(aimSettingsScroll, LinearLayout.LayoutParams(-1, dp(150)).apply { bottomMargin = dp(6) })
+        editorPanel.addView(aimSettingsScroll, LinearLayout.LayoutParams(-1, dp(104)).apply { bottomMargin = dp(6) })
 
 
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         actions.addView(action("RESET", false) { resetPreview() },
-            LinearLayout.LayoutParams(0, dp(48), 1f).apply { rightMargin = dp(6) })
+            LinearLayout.LayoutParams(0, dp(38), 1f).apply { rightMargin = dp(6) })
         actions.addView(action("CANCEL", false) { finishAndRestore(false) },
             LinearLayout.LayoutParams(0, dp(48), 1f).apply { rightMargin = dp(6) })
         actions.addView(action("SAVE LAYOUT", true) { saveLayout(); finishAndRestore(true) },
-            LinearLayout.LayoutParams(0, dp(48), 1.35f))
+            LinearLayout.LayoutParams(0, dp(38), 1.35f))
         val editTools = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         val snapButton = action("SNAP: OFF", false) { }
         snapButton.setOnClickListener {
@@ -252,7 +257,7 @@ class LayoutEditorActivity : Activity() {
             prefs.edit().putBoolean("snap_to_grid", snapToGrid).apply()
             snapButton.text = if (snapToGrid) "SNAP: ON" else "SNAP: OFF"
         }
-        editTools.addView(snapButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply { rightMargin = dp(4) })
+        editTools.addView(snapButton, LinearLayout.LayoutParams(0, dp(32), 1f).apply { rightMargin = dp(4) })
         val lockButton = action("LOCK", false) { }
         lockButton.setOnClickListener {
             if (selectedKey in lockedControls) { lockedControls.remove(selectedKey); lockButton.text = "LOCK" }
@@ -284,7 +289,6 @@ class LayoutEditorActivity : Activity() {
                 editorPanel.animate().translationY(if (expanded) 0f else hidden).setDuration(180).start()
             }
         }
-        setEditorPanelExpanded = { expanded -> setPanelExpanded(expanded) }
         var dragStartY = 0f
         var panelStartTranslation = 0f
         grip.setOnClickListener { setPanelExpanded(!panelExpanded) }
@@ -306,7 +310,9 @@ class LayoutEditorActivity : Activity() {
         }
         editorPanel.post { setPanelExpanded(false) }
 
-        sizeBar.setOnSeekBarChangeListener(listener { applySelectedSize(it) })
+        widthBar.setOnSeekBarChangeListener(listener { applySelectedGeometry(width = it) })
+        heightBar.setOnSeekBarChangeListener(listener { applySelectedGeometry(height = it) })
+        roundnessBar.setOnSeekBarChangeListener(listener { applySelectedRoundness(it) })
         opacityBar.setOnSeekBarChangeListener(listener {
             if (!suppressSlider) controlViews[selectedKey]?.alpha = (it / 100f).coerceIn(.10f, 1f)
         })
@@ -381,17 +387,37 @@ class LayoutEditorActivity : Activity() {
         controlViews.clear()
         labels.forEach { (key, label) ->
             val p = placement(key)
-            val view = TextView(this).apply {
-                text = label
-                textSize = if (key == "AIM") 10f else 11f
-                typeface = Typeface.DEFAULT_BOLD
-                gravity = Gravity.CENTER
-                setTextColor(0xffe9f5ff.toInt())
-                alpha = prefs.getFloat("${key}_opacity", .30f).coerceIn(.10f, 1f)
-                background = card(if (key == "AIM") 0x443b91b8 else 0x66505f70)
-                isClickable = true
-                contentDescription = "Drag ${labels[key]} to reposition"
+            val view: View = if (key == "LEFT_STICK") {
+                FrameLayout(this).apply {
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(0x554b6176)
+                        setStroke(dp(2), 0x99d9efff.toInt())
+                    }
+                    val knob = View(this@LayoutEditorActivity).apply {
+                        background = GradientDrawable().apply {
+                            shape = GradientDrawable.OVAL
+                            setColor(0xbbd9efff.toInt())
+                            setStroke(dp(1), 0xfff4fbff.toInt())
+                        }
+                    }
+                    addView(knob, FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER))
+                    isClickable = true
+                    contentDescription = "Analog left joystick"
+                }
+            } else {
+                TextView(this).apply {
+                    text = label
+                    textSize = if (key == "AIM") 10f else 11f
+                    typeface = Typeface.DEFAULT_BOLD
+                    gravity = Gravity.CENTER
+                    setTextColor(0xffe9f5ff.toInt())
+                    background = previewBackground(key)
+                    isClickable = true
+                    contentDescription = "Drag ${labels[key]} to reposition"
+                }
             }
+            view.alpha = prefs.getFloat("${key}_opacity", .30f).coerceIn(.10f, 1f)
             val w = max(dp(24), (p.w * previewWidth).roundToInt())
             val h = max(dp(22), (p.h * previewHeight).roundToInt())
             val lp = FrameLayout.LayoutParams(w, h).apply {
@@ -437,36 +463,60 @@ class LayoutEditorActivity : Activity() {
         if (key == "AIM" && revealAimSettings) {
             aimSettingsScroll.visibility = View.VISIBLE
             aimSettingsToggle.text = "AIM SETTINGS  ▴"
-            setEditorPanelExpanded?.invoke(true)
         }
         controlViews.forEach { (id, view) ->
-            view.background = card(
-                if (id == key) 0x99518fb0.toInt() else if (id == "AIM") 0x443b91b8 else 0x66505f70,
-                if (id == key) 0xff8bd5ff.toInt() else 0x33ffffff
-            )
+            if (id == "LEFT_STICK") {
+                (view.background as? GradientDrawable)?.setStroke(dp(2),
+                    if (id == key) 0xff8bd5ff.toInt() else 0x99d9efff.toInt())
+            } else if (view is TextView) {
+                view.background = previewBackground(id).apply {
+                    setStroke(dp(1), if (id == key) 0xff8bd5ff.toInt() else 0x33ffffff)
+                    if (id == key) setColor(0x99518fb0.toInt())
+                }
+            }
         }
         selectedLabel.text = "SELECTED  ·  ${labels[key] ?: key}"
         val p = placement(key)
         val d = defaults.getValue(key)
-        val widthScale = if (d.w > 0f) p.w / d.w else 1f
         suppressSlider = true
-        sizeBar.progress = ((widthScale.coerceIn(.4f, 3.4f) - .4f) / 3f * 150).roundToInt()
+        widthBar.progress = (((p.w / d.w).coerceIn(.4f, 3.4f) - .4f) / 3f * 100).roundToInt()
+        heightBar.progress = (((p.h / d.h).coerceIn(.4f, 3.4f) - .4f) / 3f * 100).roundToInt()
+        roundnessBar.progress = prefs.getInt("${key}_roundness", 50).coerceIn(0, 100)
         opacityBar.progress = (prefs.getFloat("${key}_opacity", .30f) * 100).roundToInt().coerceIn(10, 100)
         suppressSlider = false
     }
 
-    private fun applySelectedSize(progress: Int) {
+    private fun applySelectedGeometry(width: Int? = null, height: Int? = null) {
         if (suppressSlider) return
         recordUndo()
         val d = defaults.getValue(selectedKey)
-        val scale = .4f + progress / 150f * 3f
         val view = controlViews[selectedKey] ?: return
         val params = view.layoutParams as FrameLayout.LayoutParams
-        params.width = max(dp(24), (d.w * previewWidth * scale).roundToInt())
-        params.height = max(dp(22), (d.h * previewHeight * scale).roundToInt())
+        width?.let { params.width = max(dp(24), (d.w * previewWidth * (.4f + it / 100f * 3f)).roundToInt()) }
+        height?.let { params.height = max(dp(22), (d.h * previewHeight * (.4f + it / 100f * 3f)).roundToInt()) }
         params.leftMargin = params.leftMargin.coerceIn(0, max(0, previewWidth - params.width))
         params.topMargin = params.topMargin.coerceIn(0, max(0, previewHeight - params.height))
         view.layoutParams = params
+    }
+
+    private fun applySelectedRoundness(progress: Int) {
+        if (suppressSlider) return
+        prefs.edit().putInt("${selectedKey}_roundness", progress.coerceIn(0, 100)).apply()
+        controlViews[selectedKey]?.let { applyPreviewRoundness(selectedKey, it) }
+    }
+
+    private fun previewBackground(key: String): GradientDrawable {
+        val radius = prefs.getInt("${key}_roundness", 50).coerceIn(0, 100) / 100f
+        return GradientDrawable().apply {
+            setColor(0x66505f70)
+            setStroke(dp(1), 0x33ffffff)
+            cornerRadius = dp(30).toFloat() * radius
+        }
+    }
+
+    private fun applyPreviewRoundness(key: String, view: View) {
+        if (key == "LEFT_STICK") return
+        if (view is TextView) view.background = previewBackground(key)
     }
 
     private fun resetPreview() {
@@ -474,7 +524,8 @@ class LayoutEditorActivity : Activity() {
         defaults.keys.forEach { key ->
             prefs.edit().remove("${key}_x").remove("${key}_y")
                 .remove("${key}_w").remove("${key}_h")
-                .putFloat("${key}_opacity", .30f).apply()
+                .putFloat("${key}_opacity", .30f)
+                .putInt("${key}_roundness", if (key == "LEFT_STICK") 100 else 50).apply()
         }
         buildPreview()
     }
@@ -491,6 +542,7 @@ class LayoutEditorActivity : Activity() {
             edit.putFloat("${key}_w", lp.width.toFloat() / previewWidth.coerceAtLeast(1))
             edit.putFloat("${key}_h", lp.height.toFloat() / previewHeight.coerceAtLeast(1))
             edit.putFloat("${key}_opacity", view.alpha.coerceIn(.10f, 1f))
+            edit.putInt("${key}_roundness", prefs.getInt("${key}_roundness", if (key == "LEFT_STICK") 100 else 50))
         }
         check(edit.commit()) { "Android could not save the layout" }
     }
