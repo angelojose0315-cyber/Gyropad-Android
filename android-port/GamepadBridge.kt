@@ -30,7 +30,7 @@ object GamepadBridge {
 
     private val timeout = Runnable {
         if (bound && remote == null) {
-            status = "Timed out waiting for the Shizuku gamepad service. Check Shizuku log, then tap Connect again."
+            status = "Shizuku did not start GamepadUserService (API ${runCatching { Shizuku.getVersion() }.getOrDefault(-1)}). Open Shizuku > Logs and look for 'unable to start service' or 'GamepadUserService'. Check that the installed Gamepad APK is the latest build, then reconnect."
             Log.e(TAG, status)
         }
     }
@@ -116,7 +116,8 @@ object GamepadBridge {
             val current=Shizuku.UserServiceArgs(ComponentName(context,GamepadUserService::class.java))
                 .processNameSuffix("gamepad")
                 .tag("com.gyropad.android.gamepad-uinput")
-                .version(3)
+                .version(4)
+                .debuggable(true)
                 .daemon(false)
             args=current
             status="Requesting Shizuku shell service…"
@@ -124,7 +125,8 @@ object GamepadBridge {
             Shizuku.removeBinderDeadListener(binderDeadListener)
             Shizuku.addBinderDeadListener(binderDeadListener)
             handler.removeCallbacks(timeout)
-            handler.postDelayed(timeout,15_000L)
+            handler.postDelayed(timeout,30_000L)
+            Log.i(TAG, "Binding Shizuku UserService: component=${current}, api=${Shizuku.getVersion()}, uid=${Shizuku.getUid()}")
             Shizuku.bindUserService(current,connection)
         } catch (t:Throwable) {
             bound=false; remote=null; handler.removeCallbacks(timeout)
