@@ -19,13 +19,15 @@ static int axis(float v) { return (int)std::lround(std::max(-1.0f, std::min(1.0f
 extern "C" JNIEXPORT jint JNICALL
 Java_com_gyropad_android_GamepadUserService_nativeCreate(JNIEnv*, jobject) {
     int fd = open("/dev/uinput", O_WRONLY | O_NONBLOCK | O_CLOEXEC);
-    if (fd < 0) return -1;
-    if (ioctl(fd, UI_SET_EVBIT, EV_KEY) < 0 || ioctl(fd, UI_SET_EVBIT, EV_ABS) < 0) { close(fd); return -1; }
+    if (fd < 0) return -errno;
+    if (ioctl(fd, UI_SET_EVBIT, EV_KEY) < 0 || ioctl(fd, UI_SET_EVBIT, EV_ABS) < 0) {
+        int error = errno; close(fd); return -error;
+    }
     const int keys[] = {BTN_SOUTH, BTN_EAST, BTN_WEST, BTN_NORTH, BTN_TL, BTN_TR, BTN_TL2, BTN_TR2,
         BTN_SELECT, BTN_START, BTN_THUMBL, BTN_THUMBR, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT};
-    for (int k : keys) if (ioctl(fd, UI_SET_KEYBIT, k) < 0) { close(fd); return -1; }
+    for (int k : keys) if (ioctl(fd, UI_SET_KEYBIT, k) < 0) { int error = errno; close(fd); return -error; }
     const int axes[] = {ABS_X, ABS_Y, ABS_RX, ABS_RY, ABS_HAT0X, ABS_HAT0Y};
-    for (int a : axes) if (ioctl(fd, UI_SET_ABSBIT, a) < 0) { close(fd); return -1; }
+    for (int a : axes) if (ioctl(fd, UI_SET_ABSBIT, a) < 0) { int error = errno; close(fd); return -error; }
 
     uinput_user_dev dev{};
     std::strncpy(dev.name, "Microsoft X-Box 360 pad", UINPUT_MAX_NAME_SIZE - 1);
@@ -34,7 +36,9 @@ Java_com_gyropad_android_GamepadUserService_nativeCreate(JNIEnv*, jobject) {
         dev.absmin[a] = -32768; dev.absmax[a] = 32767; dev.absfuzz[a] = 16; dev.absflat[a] = 128;
     }
     for (int a : {ABS_HAT0X, ABS_HAT0Y}) { dev.absmin[a] = -1; dev.absmax[a] = 1; }
-    if (write(fd, &dev, sizeof(dev)) != sizeof(dev) || ioctl(fd, UI_DEV_CREATE) < 0) { close(fd); return -1; }
+    if (write(fd, &dev, sizeof(dev)) != sizeof(dev) || ioctl(fd, UI_DEV_CREATE) < 0) {
+        int error = errno; close(fd); return -error;
+    }
     usleep(150000);
     return fd;
 }
