@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(gamepad_uinput)
+add_library(gamepad_uinput SHARED gamepad_uinput.cpp)
+find_library(log-lib log)
+target_link_libraries(gamepad_uinput ${log-lib})
