@@ -11,6 +11,12 @@ android {
         aidl = true
     }
 
+    packaging {
+        resources {
+            excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
+        }
+    }
+
     defaultConfig {
         applicationId = "com.gyropad.android"
         minSdk = 26
