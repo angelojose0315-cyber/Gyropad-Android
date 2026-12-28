@@ -192,6 +192,7 @@ class GyropadOverlayService : Service() {
     private var dragStartY = 0f
     private var dragOriginX = 0
     private var dragOriginY = 0
+    private var selectedControlBadge: TextView? = null
 
     private fun dragControl(view: View, event: MotionEvent): Boolean {
         val lp = view.layoutParams as WindowManager.LayoutParams
@@ -199,6 +200,18 @@ class GyropadOverlayService : Service() {
             MotionEvent.ACTION_DOWN -> {
                 dragKey = view.tag as? String
                 if (dragKey != null && prefs.getStringSet("locked_controls", emptySet())?.contains(dragKey) == true) return true
+                dragKey?.let { key ->
+                    selectedKey = key
+                    selectedControlBadge?.text = "SELECTED  ·  ${labels[key] ?: key}"
+                    val focus = GradientDrawable().apply {
+                        shape = if (key in listOf("UP", "DOWN", "LEFT", "RIGHT")) GradientDrawable.RECTANGLE else GradientDrawable.OVAL
+                        cornerRadius = dp(14).toFloat()
+                        setColor(0x227edbff)
+                        setStroke(dp(2), 0xff8bd5ff.toInt())
+                    }
+                    view.foreground = focus
+                    view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                }
                 rememberLayout()
                 dragPointer = event.getPointerId(event.actionIndex)
                 dragStartX = event.rawX
@@ -227,6 +240,7 @@ class GyropadOverlayService : Service() {
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_UP -> {
                 view.alpha = prefs.getFloat("${view.tag}_opacity", .30f)
+                view.foreground = null
                 dragKey = null
                 dragPointer = -1
                 return true
@@ -635,6 +649,16 @@ class GyropadOverlayService : Service() {
         spinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels.values.toList())
         spinner.setSelection(keys.indexOf(selectedKey).coerceAtLeast(0))
         panel.addView(spinner)
+        val selectedBadge = TextView(this).apply {
+            text = "SELECTED  ·  ${labels[selectedKey] ?: selectedKey}"
+            textSize = 11f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(0xff9be2ff.toInt())
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = glass(12f, 0x33213d50)
+        }
+        selectedControlBadge = selectedBadge
+        panel.addView(selectedBadge)
         val widthLabel = TextView(this).apply { setTextColor(Color.WHITE); text = "Control width (up to full screen)" }
         panel.addView(widthLabel)
         val width = SeekBar(this).apply { max = 1000 }
@@ -680,6 +704,7 @@ class GyropadOverlayService : Service() {
         }
         fun refresh() {
             selectedKey = keys[spinner.selectedItemPosition]
+            selectedBadge.text = "SELECTED  ·  ${labels[selectedKey] ?: selectedKey}"
             val lp = controls.getValue(selectedKey).layoutParams as WindowManager.LayoutParams
             width.progress = ((lp.width.toFloat() / max(1, screenWidth())) * 1000).roundToInt().coerceIn(0, 1000)
             height.progress = ((lp.height.toFloat() / max(1, screenHeight())) * 1000).roundToInt().coerceIn(0, 1000)
@@ -1108,6 +1133,7 @@ class GyropadOverlayService : Service() {
     private fun closeLayoutEditor() {
         editorView?.let { try { wm.removeView(it) } catch (_: Exception) {} }
         editorView = null
+        selectedControlBadge = null
     }
 
     private fun showEditSaveChip() {
