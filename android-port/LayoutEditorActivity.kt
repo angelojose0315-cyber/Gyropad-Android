@@ -284,7 +284,7 @@ class LayoutEditorActivity : Activity() {
                 editorPanel.animate().translationY(if (expanded) 0f else hidden).setDuration(180).start()
             }
         }
-        setEditorPanelExpanded = ::setPanelExpanded
+        setEditorPanelExpanded = { expanded -> setPanelExpanded(expanded) }
         var dragStartY = 0f
         var panelStartTranslation = 0f
         grip.setOnClickListener { setPanelExpanded(!panelExpanded) }
