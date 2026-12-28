@@ -9,12 +9,14 @@ import androidx.annotation.Keep
  * Shizuku UserService. This class is instantiated in the Shizuku shell process.
  * It owns the uinput device; the overlay process only sends controller state.
  */
+@Keep
 class GamepadUserService : IGamepadService.Stub {
     @Volatile private var created = false
     @Volatile private var deviceFd = -1
     @Volatile private var lastError = "none"
     @Volatile private var nativeLibraryLoaded = false
 
+    @Keep
     constructor() : super() {
         Log.i(TAG, "GamepadUserService created without Context")
     }
