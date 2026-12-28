@@ -75,6 +75,27 @@ class GyropadOverlayService : Service() {
         buildOverlay()
     }
 
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_OPEN_EDITOR) {
+            inputHandler.post {
+                if (Settings.canDrawOverlays(this)) {
+                    try {
+                        if (editorView == null) showLayoutEditor()
+                    } catch (error: RuntimeException) {
+                        android.util.Log.e("TouchpadOverlay", "Unable to open customization panel from app", error)
+                    }
+                } else {
+                    android.util.Log.e("TouchpadOverlay", "Overlay permission is missing; cannot open editor")
+                }
+            }
+        }
+        return START_STICKY
+    }
+
+    companion object {
+        const val ACTION_OPEN_EDITOR = "com.gyropad.android.action.OPEN_EDITOR"
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         if (!::wm.isInitialized || controls.isEmpty()) return
