@@ -371,6 +371,7 @@ class GyropadOverlayService : Service() {
                 editMode = !editMode
                 text = if (editMode) "DONE MOVING" else "MOVE CONTROLS"
                 controls.values.forEach { it.alpha = if (editMode) .58f else prefs.getFloat("${it.tag}_opacity", .30f) }
+                dialog.dismiss()
             }
         }
         val save = TextView(this).apply {
