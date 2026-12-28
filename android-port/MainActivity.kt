@@ -111,6 +111,22 @@ class MainActivity : Activity() {
             GamepadBridge.connect(this)
             refreshStatus()
         })
+        content.addView(actionButton("RUN CONNECTION DIAGNOSTICS", "Check overlay permission, Android version, iAdb and controller state") {
+            val overlay = if (Settings.canDrawOverlays(this)) "Granted" else "Not granted"
+            val iadb = try { if (Iadb.pingBinder()) "Running" else "Not running" } catch (t: Throwable) { "Unavailable" }
+            val report = "Touchpad diagnostics\nAndroid ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})\nOverlay permission: $overlay\niAdb service: $iadb\nVirtual controller: ${GamepadBridge.status}"
+            AlertDialog.Builder(this).setTitle("Connection diagnostics").setMessage(report)
+                .setPositiveButton("COPY REPORT") { _, _ ->
+                    val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Touchpad diagnostics", report))
+                    statusText.text = "Diagnostic report copied."
+                }.setNegativeButton("CLOSE", null).show()
+        })
+        content.addView(actionButton("PRIVACY & PERMISSIONS", "What Touchpad accesses and why") {
+            AlertDialog.Builder(this).setTitle("Privacy & permissions")
+                .setMessage("Touch input is processed locally to control the virtual gamepad. Overlay permission displays the controls over other apps. iAdb creates the virtual controller through its shell service. Settings and profiles are stored locally on this device. No gameplay recordings are required.")
+                .setPositiveButton("OK", null).show()
+        })
         content.addView(sectionLabel("ON-SCREEN CONTROLS"))
         content.addView(actionButton("ALLOW OVERLAY PERMISSION", "Required to show controls over GeForce NOW") {
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
@@ -162,6 +178,12 @@ class MainActivity : Activity() {
         scroll.addView(content)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
+        if (!layoutPrefs.getBoolean("onboarding_seen", false)) {
+            AlertDialog.Builder(this).setTitle("Welcome to Touchpad")
+                .setMessage("1. Start iAdb and connect the virtual controller.\n2. Grant display-over-other-apps permission.\n3. Open Layout Studio to position and tune controls.\n4. Start Touch Controls, then open GeForce NOW.\n\nYour layout and profiles are saved locally.")
+                .setPositiveButton("GET STARTED") { _, _ -> layoutPrefs.edit().putBoolean("onboarding_seen", true).apply() }
+                .setCancelable(false).show()
+        }
     }
 
     private fun matchWrap() = LinearLayout.LayoutParams(-1, -2)
