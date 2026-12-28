@@ -47,6 +47,7 @@ class GyropadOverlayService : Service() {
     private val inputHandler = Handler(Looper.getMainLooper())
     private val aimRecenter = Runnable { if (aimPointer >= 0) GamepadBridge.setRight(0f, 0f) }
     private var stickPointer = -1
+    private val activeButtonPointers = mutableMapOf<String, MutableSet<Int>>()
     private var stickCenterX = 0f
     private var stickCenterY = 0f
     private var stickKnob: View? = null
@@ -221,7 +222,6 @@ class GyropadOverlayService : Service() {
                             val y = e.getY(i) + lp.y
                             val dx = x - aimLastX
                             val dy = y - aimLastY
-                            val elapsed = (e.eventTime - aimLastTime).coerceAtLeast(1L).toFloat()
                             if (kotlin.math.abs(dx) + kotlin.math.abs(dy) >= .25f) {
                                 val sx = prefs.getFloat("aim_sensitivity_x", 1.0f)
                                 val sy = prefs.getFloat("aim_sensitivity_y", 1.0f)
@@ -229,8 +229,8 @@ class GyropadOverlayService : Service() {
                                 val flick = prefs.getFloat("aim_flick_strength", 2.0f)
                                 val threshold = prefs.getFloat("aim_flick_threshold", .14f)
                                 GamepadBridge.setRight(
-                                    aimAxis(dx, elapsed, sx, curve, flick, threshold),
-                                    aimAxis(dy, elapsed, sy, curve, flick, threshold)
+                                    aimAxis(dx, sx, curve, flick, threshold),
+                                    aimAxis(dy, sy, curve, flick, threshold)
                                 )
                                 aimLastX = x; aimLastY = y; aimLastTime = e.eventTime
                             }
@@ -278,18 +278,26 @@ class GyropadOverlayService : Service() {
             }
             else -> {
                 val bit = buttonBit(key)
+                val pointers = activeButtonPointers.getOrPut(key) { mutableSetOf() }
                 when (e.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
+                    MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                        val id = e.getPointerId(e.actionIndex)
+                        val wasUp = pointers.isEmpty()
+                        pointers.add(id)
+                        if (wasUp) GamepadBridge.setButton(bit, true)
                         view.alpha = .65f
-                        GamepadBridge.setButton(bit, true)
                         return true
                     }
-                    MotionEvent.ACTION_UP -> {
-                        GamepadBridge.setButton(bit, false)
-                        view.alpha = prefs.getFloat("${key}_opacity", .30f)
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                        pointers.remove(e.getPointerId(e.actionIndex))
+                        if (pointers.isEmpty()) {
+                            GamepadBridge.setButton(bit, false)
+                            view.alpha = prefs.getFloat("${key}_opacity", .30f)
+                        }
                         return true
                     }
-                    MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_UP -> {
+                    MotionEvent.ACTION_CANCEL -> {
+                        pointers.clear()
                         GamepadBridge.setButton(bit, false)
                         view.alpha = prefs.getFloat("${key}_opacity", .30f)
                         return true
@@ -328,10 +336,11 @@ class GyropadOverlayService : Service() {
         else -> 0
     }
 
-    private fun aimAxis(delta: Float, elapsedMs: Float, sensitivity: Float,
+    // Convert relative displacement directly; event-time normalization amplified
+    // Android MotionEvent batching variance and caused uneven aim speed.
+    private fun aimAxis(delta: Float, sensitivity: Float,
                         curve: Float, flickStrength: Float, threshold: Float): Float {
-        val sample = elapsedMs.coerceIn(4f, 50f)
-        val raw = delta * (16.67f / sample) * sensitivity / 50f
+        val raw = delta * sensitivity / 50f
         val magnitude = kotlin.math.abs(raw)
         if (magnitude < .0018f) return 0f
         val precise = magnitude.coerceIn(0f, 1f).pow(curve.coerceIn(.80f, 1.60f))
