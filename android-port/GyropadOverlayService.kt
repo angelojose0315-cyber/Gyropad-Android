@@ -218,24 +218,37 @@ class GyropadOverlayService : Service() {
                         val i = (0 until e.pointerCount).firstOrNull { e.getPointerId(it) == aimPointer }
                         if (i != null) {
                             val lp = view.layoutParams as WindowManager.LayoutParams
+                            var dx = 0f
+                            var dy = 0f
+                            // Include Android's historical samples instead of collapsing
+                            // a batched move into one large jump.
+                            for (h in 0 until e.historySize) {
+                                val hx = e.getHistoricalX(i, h) + lp.x
+                                val hy = e.getHistoricalY(i, h) + lp.y
+                                dx += hx - aimLastX
+                                dy += hy - aimLastY
+                                aimLastX = hx; aimLastY = hy
+                            }
                             val x = e.getX(i) + lp.x
                             val y = e.getY(i) + lp.y
-                            val dx = x - aimLastX
-                            val dy = y - aimLastY
-                            if (kotlin.math.abs(dx) + kotlin.math.abs(dy) >= .25f) {
-                                val sx = prefs.getFloat("aim_sensitivity_x", 1.0f)
-                                val sy = prefs.getFloat("aim_sensitivity_y", 1.0f)
+                            dx += x - aimLastX
+                            dy += y - aimLastY
+                            val distance = kotlin.math.sqrt(dx * dx + dy * dy)
+                            if (distance >= .25f) {
+                                val sx = prefs.getFloat("aim_sensitivity_x", .86f)
+                                val sy = prefs.getFloat("aim_sensitivity_y", .76f)
                                 val curve = prefs.getFloat("aim_precision_curve", .98f)
-                                val flick = prefs.getFloat("aim_flick_strength", 2.0f)
-                                val threshold = prefs.getFloat("aim_flick_threshold", .14f)
+                                val flick = prefs.getFloat("aim_flick_strength", 1.45f)
                                 GamepadBridge.setRight(
-                                    aimAxis(dx, sx, curve, flick, threshold),
-                                    aimAxis(dy, sy, curve, flick, threshold)
+                                    aimAxis(dx, distance, sx, curve, flick),
+                                    aimAxis(dy, distance, sy, curve, flick)
                                 )
                                 aimLastX = x; aimLastY = y; aimLastTime = e.eventTime
+                            } else {
+                                aimLastX = x; aimLastY = y
                             }
                             inputHandler.removeCallbacks(aimRecenter)
-                            inputHandler.postDelayed(aimRecenter, 55L)
+                            inputHandler.postDelayed(aimRecenter, 38L)
                         }
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_UP -> {
@@ -336,16 +349,16 @@ class GyropadOverlayService : Service() {
         else -> 0
     }
 
-    // Convert relative displacement directly; event-time normalization amplified
-    // Android MotionEvent batching variance and caused uneven aim speed.
-    private fun aimAxis(delta: Float, sensitivity: Float,
-                        curve: Float, flickStrength: Float, threshold: Float): Float {
-        val raw = delta * sensitivity / 50f
+    // Match Gyropad Glass 2.3.0: relative travel (not velocity) drives the
+    // right stick, with a precision curve and distance-based flick boost.
+    private fun aimAxis(delta: Float, sampleDistance: Float, sensitivity: Float,
+                        curve: Float, flickStrength: Float): Float {
+        val raw = delta * sensitivity / 28f
         val magnitude = kotlin.math.abs(raw)
-        if (magnitude < .0018f) return 0f
+        if (magnitude < .0008f) return 0f
         val precise = magnitude.coerceIn(0f, 1f).pow(curve.coerceIn(.80f, 1.60f))
-        val boostAmount = ((magnitude - threshold.coerceIn(.05f, .50f)) / .46f).coerceIn(0f, 1f)
-        val boost = 1f + (flickStrength.coerceIn(1f, 3.5f) - 1f) * boostAmount
+        val flickAmount = ((sampleDistance - 5f) / 32f).coerceIn(0f, 1f)
+        val boost = 1f + (flickStrength.coerceIn(1f, 2.2f) - 1f) * flickAmount
         return kotlin.math.sign(raw) * (precise * boost).coerceIn(0f, 1f)
     }
 
