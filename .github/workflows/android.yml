@@ -1,5 +1,5 @@
 name: Build Gyropad Android APK
-# Rebuild after duplicate Java resource packaging fix
+# Rebuild after wildcard OSGi manifest exclusion
 
 on:
   workflow_dispatch:
