@@ -40,6 +40,11 @@ jobs:
       - name: Extract Gyropad project
         run: unzip -q GyropadAndroid_Source.zip -d source
 
+      - name: Inspect Android app source for layout integration
+        run: |
+          find source/GyropadAndroid/app/src -type f | sort
+          grep -RInE 'class .*Activity|class .*Service|layout|Overlay|WindowManager|TextView|Compose|Shizuku' source/GyropadAndroid/app/src --include='*.kt' --include='*.java' --include='*.xml' | head -240
+
       - name: Configure Java and Kotlin JVM targets
         run: |
           python3 - <<'PY'
