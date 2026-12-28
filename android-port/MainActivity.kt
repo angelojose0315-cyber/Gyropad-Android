@@ -10,6 +10,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import org.json.JSONArray
+import org.json.JSONObject
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
@@ -18,6 +20,9 @@ import android.widget.TextView
 import com.iadb.Iadb
 
 class MainActivity : Activity() {
+    private val layoutPrefs by lazy { getSharedPreferences("gamepad_layout", MODE_PRIVATE) }
+    private val EXPORT_LAYOUT_REQUEST = 5101
+    private val IMPORT_LAYOUT_REQUEST = 5102
     private lateinit var statusText: TextView
     private val statusHandler = Handler(Looper.getMainLooper())
     private val statusRefresh = object : Runnable {
@@ -116,6 +121,22 @@ class MainActivity : Activity() {
             stopService(Intent(this, GyropadOverlayService::class.java))
             GamepadBridge.publishNeutral()
         })
+        content.addView(sectionLabel("PROFILES & BACKUP"))
+        content.addView(actionButton("EXPORT SETTINGS", "Back up layouts, profiles and aiming calibration") {
+            val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "application/json"
+                putExtra(Intent.EXTRA_TITLE, "Touchpad-settings.json")
+            }
+            startActivityForResult(intent, EXPORT_LAYOUT_REQUEST)
+        })
+        content.addView(actionButton("IMPORT SETTINGS", "Restore a previously exported Touchpad configuration") {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "application/json"
+            }
+            startActivityForResult(intent, IMPORT_LAYOUT_REQUEST)
+        })
         val note = TextView(this).apply {
             text = "TIP  ·  Long-press the floating gamepad to open the resizable editor. Move the panel out of the way, then drag, resize and tune controls without closing it."
             textSize = 11f
@@ -178,6 +199,57 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         statusHandler.removeCallbacks(statusRefresh)
         super.onDestroy()
+    }
+
+    @Deprecated("Uses the document picker for Android compatibility")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        try {
+            when (requestCode) {
+                EXPORT_LAYOUT_REQUEST -> {
+                    val snapshot = JSONObject()
+                    layoutPrefs.all.forEach { (key, value) ->
+                        when (value) {
+                            is Set<*> -> snapshot.put(key, JSONArray(value.map { it.toString() }))
+                            else -> snapshot.put(key, value)
+                        }
+                    }
+                    contentResolver.openOutputStream(uri)?.use { it.write(snapshot.toString(2).toByteArray(Charsets.UTF_8)) }
+                        ?: throw IllegalStateException("Unable to open the selected backup file")
+                    statusText.text = "Touchpad settings exported successfully."
+                }
+                IMPORT_LAYOUT_REQUEST -> {
+                    val json = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                        ?: throw IllegalStateException("Unable to read the selected backup file")
+                    val snapshot = JSONObject(json)
+                    val edit = layoutPrefs.edit()
+                    val keys = snapshot.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        val value = snapshot.get(key)
+                        when (value) {
+                            is Boolean -> edit.putBoolean(key, value)
+                            is Int -> edit.putInt(key, value)
+                            is Long -> edit.putLong(key, value)
+                            is Number -> edit.putFloat(key, value.toFloat())
+                            is String -> edit.putString(key, value)
+                            is JSONArray -> {
+                                val values = mutableSetOf<String>()
+                                for (index in 0 until value.length()) values.add(value.getString(index))
+                                edit.putStringSet(key, values)
+                            }
+                            JSONObject.NULL -> edit.remove(key)
+                        }
+                    }
+                    if (!edit.commit()) throw IllegalStateException("Android could not save the imported settings")
+                    statusText.text = "Settings imported. Restart Touchpad controls to apply the restored layout."
+                }
+            }
+        } catch (t: Throwable) {
+            statusText.text = "Settings backup error: ${t.message ?: t.javaClass.simpleName}"
+        }
     }
 
     private fun refreshStatus() {
