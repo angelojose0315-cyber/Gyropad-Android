@@ -45,7 +45,8 @@ jobs:
       - name: Install native Gamepad Android sources
         run: |
           APP=source/GyropadAndroid/app
-          mkdir -p "$APP/src/main/java/com/gyropad/android" "$APP/src/main/aidl/com/gyropad/android" "$APP/src/main/cpp"
+          mkdir -p "$APP/src/main/java/com/gyropad/android" "$APP/src/main/aidl/com/gyropad/android" "$APP/src/main/cpp" "$APP/src/main/res/drawable"
+          cp android-port/ic_glass_gamepad.xml "$APP/src/main/res/drawable/ic_glass_gamepad.xml"
           cp android-port/GyropadOverlayService.kt "$APP/src/main/java/com/gyropad/android/GyropadOverlayService.kt"
           cp android-port/MainActivity.kt "$APP/src/main/java/com/gyropad/android/MainActivity.kt"
           cp android-port/GamepadBridge.kt "$APP/src/main/java/com/gyropad/android/GamepadBridge.kt"
