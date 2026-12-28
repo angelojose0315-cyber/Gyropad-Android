@@ -653,6 +653,12 @@ class GyropadOverlayService : Service() {
 
     private fun showLayoutEditor() {
         if (editorView != null) return
+        // Build #96 behavior: customization must always reveal the controls,
+        // even when the floating gamepad button previously hid the overlay.
+        controlsVisible = true
+        controls.values.forEach { control -> control.visibility = View.VISIBLE }
+        // Enter the editor in a clean state; MOVE CONTROLS explicitly enables drag mode.
+        editMode = false
         try {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -979,10 +985,14 @@ class GyropadOverlayService : Service() {
                 setOnClickListener { action() }
             }
         val move = editorAction("MOVE CONTROLS", true) {
+            // Restore the Build #96 sequence: dismiss customization, expose every
+            // control for direct touch dragging, then leave a persistent save chip.
+            controlsVisible = true
+            controls.values.forEach {
+                it.visibility = View.VISIBLE
+                it.alpha = .58f
+            }
             editMode = true
-            controls.values.forEach { it.alpha = .58f }
-            // This panel overlays the controls and intercepts their touch events.
-            // Remove it while dragging so the original Build 116 edit workflow works.
             closeLayoutEditor()
             showEditSaveChip()
         }
@@ -1023,6 +1033,8 @@ class GyropadOverlayService : Service() {
         // floating customization window. The controller controls remain underneath.
         val editorRoot = FrameLayout(this).apply {
             setBackgroundColor(0xf20b1018.toInt())
+            isFocusable = true
+            isFocusableInTouchMode = true
             addView(scroller, FrameLayout.LayoutParams(-1, -1))
             elevation = dp(24).toFloat()
         }
@@ -1031,7 +1043,6 @@ class GyropadOverlayService : Service() {
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT
         ).apply {
@@ -1203,6 +1214,7 @@ class GyropadOverlayService : Service() {
         // overlay during a controller disconnect or service lifecycle change.
         if (controls.isNotEmpty()) saveLayout()
         GamepadBridge.publishNeutral()
+        closeLayoutEditor()
         closeLayoutEditor()
         views.forEach { try { wm.removeView(it) } catch (_: Exception) {} }
         views.clear(); controls.clear(); editSaveChip = null
