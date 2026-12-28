@@ -521,10 +521,10 @@ class GyropadOverlayService : Service() {
             setPadding(0, dp(14), 0, dp(4))
         }
         panel.addView(aimTitle)
-        addAimPreference(panel, "Horizontal sensitivity", "aim_sensitivity_x", .10f, 3.00f, 290, 1.00f)
-        addAimPreference(panel, "Vertical sensitivity", "aim_sensitivity_y", .10f, 3.00f, 290, 1.00f)
+        addAimPreference(panel, "Horizontal sensitivity", "aim_sensitivity_x", .10f, 3.00f, 290, .86f)
+        addAimPreference(panel, "Vertical sensitivity", "aim_sensitivity_y", .10f, 3.00f, 290, .76f)
         addAimPreference(panel, "Tracking / micro-aim response", "aim_precision_curve", .80f, 1.60f, 80, .98f)
-        addAimPreference(panel, "Flick strength / boost", "aim_flick_strength", 1.00f, 3.50f, 50, 2.00f)
+        addAimPreference(panel, "Flick strength / boost", "aim_flick_strength", 1.00f, 2.20f, 50, 1.45f)
         addAimPreference(panel, "Flick activation threshold", "aim_flick_threshold", .05f, .50f, 45, .14f)
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         lateinit var dialog: AlertDialog
