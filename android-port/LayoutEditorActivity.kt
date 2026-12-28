@@ -220,8 +220,6 @@ class LayoutEditorActivity : Activity() {
         addAimSlider(advancedPanel, "HORIZONTAL SENSITIVITY", "aim_sensitivity_x", .10f, 3.00f, .86f)
         addAimSlider(advancedPanel, "VERTICAL SENSITIVITY", "aim_sensitivity_y", .10f, 3.00f, .76f)
         addAimSlider(advancedPanel, "PRECISION / TRACKING CURVE", "aim_precision_curve", .80f, 1.60f, .98f)
-        addAimSlider(advancedPanel, "FLICK STRENGTH", "aim_flick_strength", 1.00f, 3.50f, 1.45f)
-        addAimSlider(advancedPanel, "FLICK ACTIVATION THRESHOLD", "aim_flick_threshold", .05f, .50f, .16f)
         addAimSlider(advancedPanel, "LEFT STICK DEAD ZONE", "left_stick_deadzone", 0f, .30f, .12f)
         addIntAimSlider(advancedPanel, "AIM RECENTER DELAY (MS)", "aim_recenter_delay_ms", 20, 150, 38)
         aimSettingsToggle = action("AIM SETTINGS  ▾", false) { }
