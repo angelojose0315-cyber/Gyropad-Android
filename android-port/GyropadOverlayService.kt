@@ -50,8 +50,18 @@ class GyropadOverlayService : Service() {
     private var aimLastTime = 0L
     private var aimDownX = 0f
     private var aimDownY = 0f
+    private var pendingAimDx = 0f
+    private var pendingAimDy = 0f
     private val inputHandler = Handler(Looper.getMainLooper())
-    private val aimRecenter = Runnable { if (aimPointer >= 0) GamepadBridge.setRight(0f, 0f) }
+    // Match Gyropad Glass 2.4.0: neutralize after a short pause even if the
+    // finger remains down, and always neutralize immediately on release.
+    private val aimRecenter = Runnable {
+        if (aimPointer >= 0) {
+            pendingAimDx = 0f
+            pendingAimDy = 0f
+            GamepadBridge.setRight(0f, 0f)
+        }
+    }
     private var stickPointer = -1
     private val activeButtonPointers = mutableMapOf<String, MutableSet<Int>>()
     private val undoLayouts = java.util.ArrayDeque<JSONObject>()
@@ -255,6 +265,8 @@ class GyropadOverlayService : Service() {
                         aimLastX = e.getX(e.actionIndex) + (view.layoutParams as WindowManager.LayoutParams).x
                         aimLastY = e.getY(e.actionIndex) + (view.layoutParams as WindowManager.LayoutParams).y
                         aimLastTime = e.eventTime
+                        pendingAimDx = 0f
+                        pendingAimDy = 0f
                         val aimLp = view.layoutParams as WindowManager.LayoutParams
                         aimDownX = aimLp.x + view.width / 2f
                         aimDownY = aimLp.y + view.height / 2f
@@ -293,30 +305,42 @@ class GyropadOverlayService : Service() {
                                 aimKnob?.translationY = ny * scale * radius
                                 GamepadBridge.setRight(nx * scale, ny * scale)
                             } else {
-                                // Normalize physical pixels to dp to keep aim speed consistent across densities.
-                                val distance = kotlin.math.sqrt(dx * dx + dy * dy) / density
-                                if (distance >= .25f) {
+                                // Port of Gyropad Glass 2.4.0 touch algorithm:
+                                // accumulate tiny samples, shape movement into a right-stick
+                                // impulse, and clear it after 38ms without movement.
+                                pendingAimDx += dx / density
+                                pendingAimDy += dy / density
+                                val distance = kotlin.math.sqrt(
+                                    pendingAimDx * pendingAimDx + pendingAimDy * pendingAimDy
+                                )
+                                if (distance < 1.4f) {
+                                    GamepadBridge.setRight(0f, 0f)
+                                } else {
+                                    val moveX = pendingAimDx
+                                    val moveY = pendingAimDy
+                                    pendingAimDx = 0f
+                                    pendingAimDy = 0f
                                     val sx = prefs.getFloat("aim_sensitivity_x", .86f)
                                     val sy = prefs.getFloat("aim_sensitivity_y", .76f)
                                     val curve = prefs.getFloat("aim_precision_curve", .98f)
                                     val flick = prefs.getFloat("aim_flick_strength", 1.45f)
-                                    val threshold = prefs.getFloat("aim_flick_threshold", .14f)
                                     GamepadBridge.setRight(
-                                        aimAxis(dx / density, sx, curve, flick, threshold),
-                                        aimAxis(dy / density, sy, curve, flick, threshold)
+                                        aimAxis(moveX, sx, curve, flick, distance),
+                                        aimAxis(moveY, sy, curve, flick, distance)
                                     )
                                 }
+                                inputHandler.removeCallbacks(aimRecenter)
+                                inputHandler.postDelayed(aimRecenter, 38L)
                             }
                             aimLastX = x; aimLastY = y; aimLastTime = e.eventTime
-                            // Keep the latest right-stick command active for the full finger contact.
-                            // The owning pointer's UP/CANCEL event below is the normal stop.
-                            inputHandler.removeCallbacks(aimRecenter)
                         }
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_UP -> {
                         if (e.actionMasked != MotionEvent.ACTION_POINTER_UP ||
                             e.getPointerId(e.actionIndex) == aimPointer) {
                             inputHandler.removeCallbacks(aimRecenter)
+                            pendingAimDx = 0f
+                            pendingAimDy = 0f
                             GamepadBridge.setRight(0f, 0f)
                             aimKnob?.translationX = 0f
                             aimKnob?.translationY = 0f
@@ -413,16 +437,15 @@ class GyropadOverlayService : Service() {
         else -> 0
     }
 
-    // Glass 2.3.1 touch response: relative travel drives the stick, with a
-    // precision curve and configurable flick threshold. Event-time scaling is
-    // intentionally omitted to prevent MotionEvent batching from causing jitter.
+    // Port of Gyropad Glass 2.4.0: 28dp full-deflection travel,
+    // fine tracking curve, and distance-based quick-turn acceleration.
     private fun aimAxis(delta: Float, sensitivity: Float, curve: Float,
-                        flickStrength: Float, flickThreshold: Float): Float {
-        val raw = delta * sensitivity / 50f
+                        flickStrength: Float, sampleDistance: Float): Float {
+        val raw = delta * sensitivity / 28f
         val magnitude = kotlin.math.abs(raw)
-        if (magnitude < .0018f) return 0f
+        if (magnitude < .0008f) return 0f
         val precise = magnitude.coerceIn(0f, 1f).pow(curve.coerceIn(.80f, 1.60f))
-        val flickAmount = ((magnitude - flickThreshold.coerceIn(.05f, .50f)) / .46f).coerceIn(0f, 1f)
+        val flickAmount = ((sampleDistance - 5f) / 32f).coerceIn(0f, 1f)
         val boost = 1f + (flickStrength.coerceIn(1f, 3.5f) - 1f) * flickAmount
         return kotlin.math.sign(raw) * (precise * boost).coerceIn(0f, 1f)
     }
