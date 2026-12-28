@@ -91,8 +91,20 @@ object GamepadBridge {
             if (Shizuku.checkSelfPermission()!=PackageManager.PERMISSION_GRANTED) {
                 status="Shizuku permission is not granted. Grant it and tap Connect again."; return
             }
-            if (remote?.asBinder()?.isBinderAlive == true) {
-                status=remote?.status() ?: "Connected"; return
+            val active = remote
+            if (active?.asBinder()?.isBinderAlive == true) {
+                try {
+                    if (active.startDevice()) {
+                        status = "Connected • ${active.status()}"
+                        publish()
+                    } else {
+                        status = "Shizuku service is bound, but virtual controller startup failed: ${active.status()}. Tap Connect to retry after checking the Shizuku log."
+                    }
+                } catch (t: Throwable) {
+                    status = "Shizuku controller retry failed: ${t.javaClass.simpleName}: ${t.message}"
+                    Log.e(TAG, status, t)
+                }
+                return
             }
             if (bound) {
                 try { args?.let { Shizuku.unbindUserService(it,connection,true) } } catch (t:Throwable) {
