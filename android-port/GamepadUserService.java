@@ -25,7 +25,7 @@ public final class GamepadUserService extends IGamepadService.Stub {
     }
 
     private native int nativeCreate();
-    private native boolean nativeSend(int fd, int buttons, float lx, float ly, float rx, float ry);
+    private native boolean nativeSend(int fd, int buttons, float lx, float ly, float rx, float ry, float lt, float rt);
     private native void nativeDestroy(int fd);
 
     @Override
@@ -49,10 +49,10 @@ public final class GamepadUserService extends IGamepadService.Stub {
     }
 
     @Override
-    public void sendState(int buttons, float leftX, float leftY, float rightX, float rightY) {
+    public void sendState(int buttons, float leftX, float leftY, float rightX, float rightY, float leftTrigger, float rightTrigger) {
         final int fd=deviceFd;
         if(!created || fd<0) return;
-        try { nativeSend(fd,buttons,clamp(leftX),clamp(leftY),clamp(rightX),clamp(rightY)); }
+        try { nativeSend(fd,buttons,clamp(leftX),clamp(leftY),clamp(rightX),clamp(rightY),clamp(leftTrigger),clamp(rightTrigger)); }
         catch(Throwable t) {
             Log.e(TAG,"uinput event write failed",t);
             lastError="nativeSend: "+t.getClass().getSimpleName()+": "+t.getMessage();
