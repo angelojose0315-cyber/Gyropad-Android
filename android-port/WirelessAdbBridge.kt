@@ -33,7 +33,7 @@ object WirelessAdbBridge {
                         val helper=File(context.cacheDir,"gamepad_uinputd")
                         context.assets.open("gamepad_uinputd").use { input->helper.outputStream().use { input.copyTo(it) } }
                         client.sync.push(helper.inputStream(),REMOTE)
-                        val launch=client.shell("chmod 755 $REMOTE; pkill -f 'gyropad_uinputd $PORT' >/dev/null 2>&1 || true; nohup $REMOTE $PORT >/data/local/tmp/gyropad_uinputd.log 2>&1 </dev/null & sleep 1; cat /data/local/tmp/gyropad_uinputd.log")
+                        val launch=client.shell("chmod 755 $REMOTE; nohup $REMOTE $PORT >/data/local/tmp/gyropad_uinputd.log 2>&1 </dev/null & sleep 1; cat /data/local/tmp/gyropad_uinputd.log")
                         if(!launch.isSuccess && launch.stderrText.isNotBlank()) throw IllegalStateException(launch.stderrText)
                     }
                 }
@@ -57,7 +57,6 @@ object WirelessAdbBridge {
         } catch(t:Throwable){status="Wireless ADB controller socket lost: ${t.message}";Log.e(TAG,status,t);disconnect()}
     }
     @Synchronized fun disconnect(){
-        try{sendState(0,0f,0f,0f,0f)}catch(_:Throwable){}
         try{socket?.close()}catch(_:Throwable){}
         socket=null;output=null
         if(status.startsWith("Connected"))status="Disconnected"
