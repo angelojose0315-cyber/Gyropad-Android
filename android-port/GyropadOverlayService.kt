@@ -3,6 +3,7 @@ package com.gyropad.android
 import android.app.AlertDialog
 import android.app.Service
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
@@ -19,6 +20,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.Spinner
+import android.widget.ScrollView
 import android.widget.TextView
 import kotlin.math.max
 import kotlin.math.min
@@ -62,6 +64,24 @@ class GyropadOverlayService : Service() {
         if (!Settings.canDrawOverlays(this)) { stopSelf(); return }
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         buildOverlay()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (!::wm.isInitialized || controls.isEmpty()) return
+        inputHandler.removeCallbacks(aimRecenter)
+        aimPointer = -1; stickPointer = -1
+        GamepadBridge.publishNeutral()
+        // Preserve current normalized placements and re-clamp them to the new orientation bounds.
+        saveLayout()
+        controls.forEach { (key, view) ->
+            val lp = params(placement(key))
+            try { wm.updateViewLayout(view, lp) } catch (_: IllegalArgumentException) {}
+        }
+        editSaveChip?.let { chip ->
+            val lp = chip.layoutParams as? WindowManager.LayoutParams
+            if (lp != null) { lp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; lp.y = dp(14); try { wm.updateViewLayout(chip, lp) } catch (_: Exception) {} }
+        }
     }
 
     private fun screenWidth() = resources.displayMetrics.widthPixels
@@ -467,9 +487,17 @@ class GyropadOverlayService : Service() {
         buttons.addView(save, LinearLayout.LayoutParams(0, -2, 1f))
         buttons.addView(reset, LinearLayout.LayoutParams(0, -2, 1f))
         panel.addView(buttons)
-        dialog = AlertDialog.Builder(this).setView(panel).setNegativeButton("CLOSE", null).create()
+        val scroller = ScrollView(this).apply {
+            isFillViewport = true
+            addView(panel)
+        }
+        dialog = AlertDialog.Builder(this).setView(scroller).setNegativeButton("CLOSE", null).create()
         dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
         dialog.show()
+        dialog.window?.setLayout(
+            min((screenWidth() * .92f).roundToInt(), dp(620)),
+            (screenHeight() * .88f).roundToInt().coerceAtLeast(dp(240))
+        )
         refresh()
     }
 
