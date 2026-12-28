@@ -64,6 +64,52 @@ class LayoutEditorActivity : Activity() {
     private var suppressSlider = false
     private var previewWidth = 1
     private var previewHeight = 1
+    private var snapToGrid = false
+    private val lockedControls = mutableSetOf<String>()
+    private val undoStack = ArrayDeque<Map<String, Placement>>()
+    private val redoStack = ArrayDeque<Map<String, Placement>>()
+    private var restoringHistory = false
+
+    private fun snapshot(): Map<String, Placement> = controlViews.mapValues { (_, view) ->
+        val lp = view.layoutParams as FrameLayout.LayoutParams
+        Placement(lp.leftMargin.toFloat() / previewWidth.coerceAtLeast(1),
+            lp.topMargin.toFloat() / previewHeight.coerceAtLeast(1),
+            lp.width.toFloat() / previewWidth.coerceAtLeast(1),
+            lp.height.toFloat() / previewHeight.coerceAtLeast(1))
+    }
+
+    private fun recordUndo() {
+        if (restoringHistory || controlViews.isEmpty()) return
+        undoStack.addLast(snapshot())
+        while (undoStack.size > 40) undoStack.removeFirst()
+        redoStack.clear()
+    }
+
+    private fun applySnapshot(state: Map<String, Placement>) {
+        restoringHistory = true
+        state.forEach { (key, p) ->
+            val view = controlViews[key] ?: return@forEach
+            val lp = view.layoutParams as FrameLayout.LayoutParams
+            lp.width = max(dp(24), (p.w * previewWidth).roundToInt())
+            lp.height = max(dp(22), (p.h * previewHeight).roundToInt())
+            lp.leftMargin = (p.x * previewWidth).roundToInt().coerceIn(0, max(0, previewWidth-lp.width))
+            lp.topMargin = (p.y * previewHeight).roundToInt().coerceIn(0, max(0, previewHeight-lp.height))
+            view.layoutParams = lp
+        }
+        restoringHistory = false
+    }
+
+    private fun undo() {
+        if (undoStack.isEmpty()) return
+        redoStack.addLast(snapshot())
+        applySnapshot(undoStack.removeLast())
+    }
+
+    private fun redo() {
+        if (redoStack.isEmpty()) return
+        undoStack.addLast(snapshot())
+        applySnapshot(redoStack.removeLast())
+    }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).roundToInt()
     private fun card(color: Int, stroke: Int = 0x33ffffff) = GradientDrawable().apply {
@@ -161,6 +207,22 @@ class LayoutEditorActivity : Activity() {
             LinearLayout.LayoutParams(0, dp(48), 1f).apply { rightMargin = dp(6) })
         actions.addView(action("SAVE LAYOUT", true) { saveLayout(); finishAndRestore(true) },
             LinearLayout.LayoutParams(0, dp(48), 1.35f))
+        val editTools = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        val snapButton = action("SNAP: OFF", false) { }
+        snapButton.setOnClickListener {
+            snapToGrid = !snapToGrid
+            snapButton.text = if (snapToGrid) "SNAP: ON" else "SNAP: OFF"
+        }
+        editTools.addView(snapButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply { rightMargin = dp(4) })
+        val lockButton = action("LOCK", false) { }
+        lockButton.setOnClickListener {
+            if (selectedKey in lockedControls) { lockedControls.remove(selectedKey); lockButton.text = "LOCK" }
+            else { lockedControls.add(selectedKey); lockButton.text = "UNLOCK" }
+        }
+        editTools.addView(lockButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply { rightMargin = dp(4) })
+        editTools.addView(action("UNDO", false) { undo() }, LinearLayout.LayoutParams(0, dp(40), 1f).apply { rightMargin = dp(4) })
+        editTools.addView(action("REDO", false) { redo() }, LinearLayout.LayoutParams(0, dp(40), 1f))
+        root.addView(editTools, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
         root.addView(actions)
         setContentView(root)
 
@@ -241,6 +303,8 @@ class LayoutEditorActivity : Activity() {
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         select(key)
+                        if (key in lockedControls) return@setOnTouchListener true
+                        recordUndo()
                         val params = v.layoutParams as FrameLayout.LayoutParams
                         v.tag = floatArrayOf(event.rawX, event.rawY, params.leftMargin.toFloat(), params.topMargin.toFloat())
                         true
@@ -248,9 +312,12 @@ class LayoutEditorActivity : Activity() {
                     MotionEvent.ACTION_MOVE -> {
                         val start = v.tag as? FloatArray ?: return@setOnTouchListener true
                         val params = v.layoutParams as FrameLayout.LayoutParams
-                        params.leftMargin = (start[2] + event.rawX - start[0]).roundToInt()
+                        val rawX = (start[2] + event.rawX - start[0]).roundToInt()
+                        val rawY = (start[3] + event.rawY - start[1]).roundToInt()
+                        val grid = dp(12)
+                        params.leftMargin = (if (snapToGrid) ((rawX + grid/2) / grid) * grid else rawX)
                             .coerceIn(0, max(0, previewWidth - params.width))
-                        params.topMargin = (start[3] + event.rawY - start[1]).roundToInt()
+                        params.topMargin = (if (snapToGrid) ((rawY + grid/2) / grid) * grid else rawY)
                             .coerceIn(0, max(0, previewHeight - params.height))
                         v.layoutParams = params
                         true
@@ -285,6 +352,7 @@ class LayoutEditorActivity : Activity() {
 
     private fun applySelectedSize(progress: Int) {
         if (suppressSlider) return
+        recordUndo()
         val d = defaults.getValue(selectedKey)
         val scale = .4f + progress / 150f * 3f
         val view = controlViews[selectedKey] ?: return
@@ -297,6 +365,7 @@ class LayoutEditorActivity : Activity() {
     }
 
     private fun resetPreview() {
+        recordUndo()
         defaults.keys.forEach { key ->
             prefs.edit().remove("${key}_x").remove("${key}_y")
                 .remove("${key}_w").remove("${key}_h")
