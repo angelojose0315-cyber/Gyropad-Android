@@ -155,9 +155,9 @@ class GyropadOverlayService : Service() {
                 if (event.getPointerId(event.actionIndex.coerceAtMost(event.pointerCount - 1)) == dragPointer ||
                     (0 until event.pointerCount).any { event.getPointerId(it) == dragPointer }) {
                     val index = (0 until event.pointerCount).firstOrNull { event.getPointerId(it) == dragPointer } ?: return true
-                    lp.x = (dragOriginX + event.getX(index) - (dragStartX - (event.rawX - event.getX(index)))).roundToInt()
+                    lp.x = (dragOriginX + event.rawX - dragStartX).roundToInt()
                         .coerceIn(0, max(0, screenWidth() - lp.width))
-                    lp.y = (dragOriginY + event.getY(index) - (dragStartY - (event.rawY - event.getY(index)))).roundToInt()
+                    lp.y = (dragOriginY + event.rawY - dragStartY).roundToInt()
                         .coerceIn(0, max(0, screenHeight() - lp.height))
                     wm.updateViewLayout(view, lp)
                 }
@@ -363,6 +363,7 @@ class GyropadOverlayService : Service() {
             prefs.edit().putFloat("${selectedKey}_opacity", v).apply()
         })
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        lateinit var dialog: AlertDialog
         val edit = TextView(this).apply {
             text = "MOVE CONTROLS"; setTextColor(Color.WHITE); gravity = Gravity.CENTER
             setPadding(dp(10), dp(12), dp(10), dp(12))
@@ -386,7 +387,7 @@ class GyropadOverlayService : Service() {
         buttons.addView(save, LinearLayout.LayoutParams(0, -2, 1f))
         buttons.addView(reset, LinearLayout.LayoutParams(0, -2, 1f))
         panel.addView(buttons)
-        val dialog = AlertDialog.Builder(this).setView(panel).setNegativeButton("CLOSE", null).create()
+        dialog = AlertDialog.Builder(this).setView(panel).setNegativeButton("CLOSE", null).create()
         dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
         dialog.show()
         refresh()
@@ -421,7 +422,6 @@ class GyropadOverlayService : Service() {
         }
     }
 
-    private fun dragControl(v: View, e: MotionEvent, unused: Unit = Unit): Boolean = dragControl(v, e)
 
     override fun onDestroy() {
         views.forEach { try { wm.removeView(it) } catch (_: Exception) {} }
