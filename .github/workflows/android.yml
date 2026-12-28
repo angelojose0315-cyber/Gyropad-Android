@@ -75,6 +75,7 @@ jobs:
           cp android-port/ic_glass_gamepad.xml "$APP/src/main/res/drawable/ic_glass_gamepad.xml"
           cp android-port/GyropadOverlayService.kt "$APP/src/main/java/com/gyropad/android/GyropadOverlayService.kt"
           cp android-port/MainActivity.kt "$APP/src/main/java/com/gyropad/android/MainActivity.kt"
+          cp android-port/LayoutEditorActivity.kt "$APP/src/main/java/com/gyropad/android/LayoutEditorActivity.kt"
           cp android-port/GamepadBridge.kt "$APP/src/main/java/com/gyropad/android/GamepadBridge.kt"
           cp android-port/GamepadUserService.java "$APP/src/main/java/com/gyropad/android/GamepadUserService.java"
           cp android-port/IGamepadService.aidl "$APP/src/main/aidl/com/gyropad/android/IGamepadService.aidl"
