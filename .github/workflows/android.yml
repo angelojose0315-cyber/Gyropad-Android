@@ -120,6 +120,8 @@ jobs:
               s = s.replace("    defaultConfig {", "    kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }\n    defaultConfig {")
           p.write_text(s)
           PY
+      - name: Report source revision
+        run: echo "Building Touchpad from $GITHUB_SHA"
       - name: Build debug APK
         working-directory: source/GyropadAndroid
         run: gradle --no-daemon assembleDebug
