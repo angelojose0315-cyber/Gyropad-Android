@@ -1,6 +1,7 @@
 package com.gyropad.android
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
@@ -15,6 +16,7 @@ import org.json.JSONObject
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
+import android.widget.EditText
 import android.widget.ScrollView
 import android.widget.TextView
 import com.iadb.Iadb
@@ -126,6 +128,13 @@ class MainActivity : Activity() {
         content.addView(actionButton("STOP CONTROLS", "Hide the overlay and release all inputs") {
             stopService(Intent(this, GyropadOverlayService::class.java))
             GamepadBridge.publishNeutral()
+        })
+        content.addView(sectionLabel("GAME PROFILES"))
+        content.addView(actionButton("SAVE CURRENT AS PROFILE", "Save layout and aiming calibration") { saveProfileDialog() })
+        content.addView(actionButton("LOAD PROFILE", "Apply a saved game configuration") { loadProfileDialog() })
+        content.addView(actionButton("SAVE GEFORCE NOW PROFILE", "Save the current configuration as your GFN profile") {
+            try { saveProfile("GeForce NOW"); statusText.text = "GeForce NOW profile saved." }
+            catch (t: Throwable) { statusText.text = t.message ?: "Profile save failed." }
         })
         content.addView(sectionLabel("PROFILES & BACKUP"))
         content.addView(actionButton("EXPORT SETTINGS", "Back up layouts, profiles and aiming calibration") {
@@ -258,6 +267,54 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun profileStore(): JSONObject = try { JSONObject(layoutPrefs.getString("profile_store", "{}") ?: "{}") } catch (_: Throwable) { JSONObject() }
+
+    private fun saveProfile(name: String) {
+        val safeName = name.trim().take(40)
+        require(safeName.isNotBlank()) { "Enter a profile name." }
+        val snapshot = JSONObject()
+        layoutPrefs.all.forEach { (key, value) -> if (key != "profile_store") snapshot.put(key, value) }
+        val store = profileStore().put(safeName, snapshot)
+        check(layoutPrefs.edit().putString("profile_store", store.toString()).commit()) { "Could not save profile." }
+    }
+
+    private fun saveProfileDialog() {
+        val field = EditText(this).apply { hint = "Profile name" }
+        AlertDialog.Builder(this).setTitle("Save game profile").setView(field)
+            .setNegativeButton("CANCEL", null)
+            .setPositiveButton("SAVE") { _, _ ->
+                try { saveProfile(field.text.toString()); statusText.text = "Profile saved." }
+                catch (t: Throwable) { statusText.text = t.message ?: "Profile save failed." }
+            }.show()
+    }
+
+    private fun loadProfileDialog() {
+        val store = profileStore()
+        val names = mutableListOf<String>()
+        val keys = store.keys()
+        while (keys.hasNext()) names.add(keys.next())
+        if (names.isEmpty()) { statusText.text = "No saved profiles yet."; return }
+        AlertDialog.Builder(this).setTitle("Load game profile").setItems(names.toTypedArray()) { _, which ->
+            try {
+                val snapshot = store.getJSONObject(names[which])
+                val edit = layoutPrefs.edit()
+                val keysInProfile = snapshot.keys()
+                while (keysInProfile.hasNext()) {
+                    val key = keysInProfile.next()
+                    when (val value = snapshot.get(key)) {
+                        is Boolean -> edit.putBoolean(key, value)
+                        is Int -> edit.putInt(key, value)
+                        is Long -> edit.putLong(key, value)
+                        is Number -> edit.putFloat(key, value.toFloat())
+                        is String -> edit.putString(key, value)
+                        JSONObject.NULL -> edit.remove(key)
+                    }
+                }
+                check(edit.commit()) { "Could not apply profile." }
+                statusText.text = "Profile applied. Restart touch controls to use its layout."
+            } catch (t: Throwable) { statusText.text = "Profile error: ${t.message}" }
+        }.show()
+    }
     private fun refreshStatus() {
         val server = try { if (Iadb.pingBinder()) "running" else "not running" }
             catch (_: Throwable) { "unavailable" }
