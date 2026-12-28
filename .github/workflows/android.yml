@@ -56,25 +56,29 @@ jobs:
           cp android-port/app-build.gradle.kts "$APP/build.gradle.kts"
           cp android-port/AndroidManifest.xml "$APP/src/main/AndroidManifest.xml"
 
-      - name: Add JitPack repository for embedded ADB client
+      - name: Configure Gradle repositories for embedded ADB client
         run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path("source/GyropadAndroid/settings.gradle.kts")
-          s = p.read_text()
-          if "https://jitpack.io" not in s:
-              marker = "dependencyResolutionManagement {"
-              start = s.find(marker)
-              if start < 0:
-                  raise SystemExit("dependencyResolutionManagement block missing")
-              pos = s.find("repositories {", start)
-              if pos < 0:
-                  raise SystemExit("dependency repositories block missing")
-              pos += len("repositories {")
-              s = s[:pos] + '\n        maven { url = uri("https://jitpack.io") }' + s[pos:]
-          p.write_text(s)
-          print(s)
-          PY
+          cat > source/GyropadAndroid/settings.gradle.kts <<'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+                  maven { url = uri("https://jitpack.io") }
+              }
+          }
+
+          rootProject.name = "GyropadAndroid"
+          include(":app")
+          EOF
 
       - name: Configure Java and Kotlin JVM targets
         run: |
