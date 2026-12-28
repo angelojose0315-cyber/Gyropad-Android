@@ -34,6 +34,7 @@ class GyropadOverlayService : Service() {
     private var editMode = false
     private var controlsVisible = true
     private var selectedKey = "AIM"
+    private var editSaveChip: View? = null
     private var aimLastX = 0f
     private var aimLastY = 0f
     private var aimPointer = -1
@@ -368,9 +369,9 @@ class GyropadOverlayService : Service() {
             text = "MOVE CONTROLS"; setTextColor(Color.WHITE); gravity = Gravity.CENTER
             setPadding(dp(10), dp(12), dp(10), dp(12))
             setOnClickListener {
-                editMode = !editMode
-                text = if (editMode) "DONE MOVING" else "MOVE CONTROLS"
-                controls.values.forEach { it.alpha = if (editMode) .58f else prefs.getFloat("${it.tag}_opacity", .30f) }
+                editMode = true
+                controls.values.forEach { it.alpha = .58f }
+                showEditSaveChip()
                 dialog.dismiss()
             }
         }
@@ -392,6 +393,34 @@ class GyropadOverlayService : Service() {
         dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
         dialog.show()
         refresh()
+    }
+
+    private fun showEditSaveChip() {
+        if (editSaveChip != null) return
+        val chip = TextView(this).apply {
+            text = "SAVE LAYOUT"
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = glass(16f, 0xee27313d.toInt())
+            setPadding(dp(18), dp(10), dp(18), dp(10))
+            setOnClickListener {
+                saveLayout()
+                editMode = false
+                controls.values.forEach { it.alpha = prefs.getFloat("${it.tag}_opacity", .30f) }
+                try { wm.removeView(this) } catch (_: Exception) {}
+                views.remove(this)
+                editSaveChip = null
+            }
+        }
+        val lp = WindowManager.LayoutParams(
+            dp(150), dp(48), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = dp(14) }
+        wm.addView(chip, lp)
+        views.add(chip)
+        editSaveChip = chip
     }
 
     private fun seekListener(change: (Int) -> Unit) = object : SeekBar.OnSeekBarChangeListener {
@@ -426,7 +455,7 @@ class GyropadOverlayService : Service() {
 
     override fun onDestroy() {
         views.forEach { try { wm.removeView(it) } catch (_: Exception) {} }
-        views.clear(); controls.clear()
+        views.clear(); controls.clear(); editSaveChip = null
         super.onDestroy()
     }
 
