@@ -460,7 +460,7 @@ class GyropadOverlayService : Service() {
         stickKnob = knob
         addControl("LEFT_STICK", stick)
 
-        listOf("UP" to "↑", "DOWN" to "↓", "LEFT" to "←", "RIGHT" to "→").forEach { (key, glyph) ->
+        listOf("UP" to "▲", "DOWN" to "▼", "LEFT" to "◀", "RIGHT" to "▶").forEach { (key, glyph) ->
             addControl(key, buttonView(glyph, true, key))
         }
         listOf("A", "B", "X", "Y", "LB", "RB", "LT", "RT", "SELECT", "START", "L3", "R3").forEach {
@@ -578,17 +578,8 @@ class GyropadOverlayService : Service() {
         }
     }
 
-    private fun buttonTint(key: String): Int = when (key) {
-        "A" -> 0xff65e69a.toInt()
-        "B" -> 0xffff7777.toInt()
-        "X" -> 0xff75baff.toInt()
-        "Y" -> 0xffffd36e.toInt()
-        "LB", "RB" -> 0xffa9dcff.toInt()
-        "LT", "RT" -> 0xffffc98b.toInt()
-        "SELECT", "START" -> 0xffe5edf7.toInt()
-        "L3", "R3" -> 0xffb8d9f2.toInt()
-        else -> 0xffeaf4ff.toInt()
-    }
+    // Keep every controller label and directional glyph consistently white.
+    private fun buttonTint(key: String): Int = Color.WHITE
 
     private fun buttonDescription(key: String): String = when (key) {
         "A" -> "A button"; "B" -> "B button"; "X" -> "X button"; "Y" -> "Y button"
@@ -603,7 +594,7 @@ class GyropadOverlayService : Service() {
 
     private fun buttonView(label: String, dpad: Boolean, key: String = label): View = TextView(this).apply {
         text = label
-        textSize = if (dpad) 25f else if (label.length > 1) 11f else 19f
+        textSize = if (dpad) 29f else if (label.length > 1) 11f else 19f
         typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
         gravity = Gravity.CENTER
         setTextColor(buttonTint(key))
