@@ -271,7 +271,7 @@ class GyropadOverlayService : Service() {
                             }
                             aimLastX = x; aimLastY = y; aimLastTime = e.eventTime
                             inputHandler.removeCallbacks(aimRecenter)
-                            inputHandler.postDelayed(aimRecenter, 55L)
+                            inputHandler.postDelayed(aimRecenter, prefs.getFloat("aim_recenter_ms", 55f).roundToInt().toLong().coerceIn(15L, 200L))
                         }
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_UP -> {
@@ -357,7 +357,7 @@ class GyropadOverlayService : Service() {
         val nx = (dx * scale / radius).coerceIn(-1f, 1f)
         val ny = (dy * scale / radius).coerceIn(-1f, 1f)
         val magnitude = kotlin.math.sqrt(nx * nx + ny * ny)
-        val deadZone = .12f
+        val deadZone = prefs.getFloat("left_stick_deadzone", .12f).coerceIn(0f, .30f)
         val outputScale = if (magnitude <= deadZone) 0f else ((magnitude - deadZone) / (1f - deadZone)) / magnitude
         GamepadBridge.setLeft(nx * outputScale, ny * outputScale)
     }
@@ -692,6 +692,8 @@ class GyropadOverlayService : Service() {
         addAimPreference(panel, "Tracking / micro-aim response", "aim_precision_curve", .80f, 1.60f, 80, .98f)
         addAimPreference(panel, "Flick strength / boost", "aim_flick_strength", 1.00f, 3.50f, 50, 1.45f)
         addAimPreference(panel, "Flick activation threshold", "aim_flick_threshold", .05f, .50f, 45, .14f)
+        addAimPreference(panel, "Aim recenter delay (ms)", "aim_recenter_ms", 15f, 200f, 185, 55f)
+        addAimPreference(panel, "Left stick dead zone", "left_stick_deadzone", 0f, .30f, 30, .12f)
 
         // Named profiles preserve the complete native layout and aim calibration.
         val profileHeading = TextView(this).apply {
