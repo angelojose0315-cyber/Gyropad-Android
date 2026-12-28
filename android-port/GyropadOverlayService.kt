@@ -834,31 +834,42 @@ class GyropadOverlayService : Service() {
     }
 
     private fun saveLayout() {
+        // Commit synchronously: the overlay can be stopped immediately after Save,
+        // or destroyed as part of a gamepad disconnect/reconnect cycle.
         val edit = prefs.edit()
+            .putInt("layout_version", 2)
+            .putInt("layout_saved_at", (System.currentTimeMillis() / 1000L).toInt())
         controls.forEach { (key, view) ->
-            val lp = view.layoutParams as WindowManager.LayoutParams
-            edit.putFloat("${key}_x", lp.x.toFloat() / screenWidth())
-            edit.putFloat("${key}_y", lp.y.toFloat() / screenHeight())
-            edit.putFloat("${key}_w", lp.width.toFloat() / screenWidth())
-            edit.putFloat("${key}_h", lp.height.toFloat() / screenHeight())
+            val lp = view.layoutParams as? WindowManager.LayoutParams ?: return@forEach
+            edit.putFloat("${key}_x", lp.x.toFloat() / screenWidth().coerceAtLeast(1))
+            edit.putFloat("${key}_y", lp.y.toFloat() / screenHeight().coerceAtLeast(1))
+            edit.putFloat("${key}_w", lp.width.toFloat() / screenWidth().coerceAtLeast(1))
+            edit.putFloat("${key}_h", lp.height.toFloat() / screenHeight().coerceAtLeast(1))
             edit.putFloat("${key}_opacity", view.alpha.coerceIn(.05f, 1f))
         }
-        edit.apply()
+        val saved = edit.commit()
+        android.util.Log.i("GyropadLayout", if (saved) "Layout saved persistently" else "Layout save failed")
     }
 
     private fun resetLayout() {
-        prefs.edit().clear().apply()
+        prefs.edit().clear().commit()
         controls.forEach { (key, view) ->
             val p = defaults.getValue(key)
             val lp = params(p)
             wm.updateViewLayout(view, lp)
             view.alpha = .30f
         }
+        // Persist the reset defaults as the new layout rather than leaving a
+        // previous custom layout eligible to reappear after service recreation.
+        saveLayout()
     }
 
 
     override fun onDestroy() {
         inputHandler.removeCallbacks(aimRecenter)
+        // Preserve the current geometry even if Android stops/recreates the
+        // overlay during a controller disconnect or service lifecycle change.
+        if (controls.isNotEmpty()) saveLayout()
         GamepadBridge.publishNeutral()
         views.forEach { try { wm.removeView(it) } catch (_: Exception) {} }
         views.clear(); controls.clear(); editSaveChip = null
