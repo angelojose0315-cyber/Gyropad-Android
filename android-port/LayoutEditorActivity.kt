@@ -186,7 +186,12 @@ class LayoutEditorActivity : Activity() {
         opacityBar = SeekBar(this).apply { max = 100; progress = 30 }
         settings.addView(opacityBar)
 
-        settings.addView(TextView(this).apply {
+        val advancedPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = card(0xff101a25.toInt())
+        }
+        advancedPanel.addView(TextView(this).apply {
             text = "ADVANCED TOUCHPAD AIMING"
             textSize = 10f; typeface = Typeface.DEFAULT_BOLD
             setTextColor(0xff9be2ff.toInt())
@@ -203,22 +208,45 @@ class LayoutEditorActivity : Activity() {
             refreshAimModeLabel()
         }
         refreshAimModeLabel()
-        settings.addView(aimModeButton, LinearLayout.LayoutParams(-1, dp(38)).apply { bottomMargin = dp(4) })
-        addAimSlider(settings, "HORIZONTAL SENSITIVITY", "aim_sensitivity_x", .10f, 3.00f, .86f)
+        advancedPanel.addView(aimModeButton, LinearLayout.LayoutParams(-1, dp(38)).apply { bottomMargin = dp(4) })
+        addAimSlider(advancedPanel, "HORIZONTAL SENSITIVITY", "aim_sensitivity_x", .10f, 3.00f, .86f)
         addAimSlider(settings, "VERTICAL SENSITIVITY", "aim_sensitivity_y", .10f, 3.00f, .76f)
         addAimSlider(settings, "PRECISION / TRACKING CURVE", "aim_precision_curve", .80f, 1.60f, .98f)
         addAimSlider(settings, "FLICK STRENGTH", "aim_flick_strength", 1.00f, 3.50f, 1.45f)
         addAimSlider(settings, "FLICK ACTIVATION THRESHOLD", "aim_flick_threshold", .05f, .50f, .16f)
         addAimSlider(settings, "LEFT STICK DEAD ZONE", "left_stick_deadzone", 0f, .30f, .12f)
-        addIntAimSlider(settings, "AIM RECENTER DELAY (MS)", "aim_recenter_delay_ms", 20, 150, 38)
+        addIntAimSlider(advancedPanel, "AIM RECENTER DELAY (MS)", "aim_recenter_delay_ms", 20, 150, 38)
         val settingsScroll = ScrollView(this).apply {
             isFillViewport = false
             clipToPadding = false
             addView(settings)
         }
-        root.addView(settingsScroll, LinearLayout.LayoutParams(-1, dp(112)).apply {
-            bottomMargin = dp(8)
+
+        val advancedToggle = action("AIM SETTINGS  ▾", false) { }
+        val advancedScroll = ScrollView(this).apply {
+            visibility = View.GONE
+            isFillViewport = false
+            clipToPadding = false
+            addView(advancedPanel)
+        }
+        advancedToggle.setOnClickListener {
+            val opening = advancedScroll.visibility != View.VISIBLE
+            advancedScroll.visibility = if (opening) View.VISIBLE else View.GONE
+            advancedToggle.text = if (opening) "AIM SETTINGS  ▴" else "AIM SETTINGS  ▾"
+        }
+        settings.addView(advancedToggle, LinearLayout.LayoutParams(-1, dp(36)).apply {
+            topMargin = dp(6)
         })
+        val settingsScroll = ScrollView(this).apply {
+            isFillViewport = false
+            clipToPadding = false
+            addView(advancedScroll)
+        }
+        root.addView(settings)
+        root.addView(advancedScroll, LinearLayout.LayoutParams(-1, dp(150)).apply {
+            bottomMargin = dp(6)
+        })
+
 
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         actions.addView(action("RESET", false) { resetPreview() },
