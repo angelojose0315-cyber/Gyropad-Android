@@ -172,27 +172,61 @@ class LayoutEditorActivity : Activity() {
             setPadding(dp(9), dp(4), dp(9), dp(3))
             background = card(0xff141e2a.toInt())
         }
+        val geometrySection = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val styleSection = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val aimSection = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val tabRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, dp(3), 0, dp(4))
+        }
+        fun selectEditorTab(tab: Int) {
+            geometrySection.visibility = if (tab == 0) View.VISIBLE else View.GONE
+            styleSection.visibility = if (tab == 1) View.VISIBLE else View.GONE
+            aimSection.visibility = if (tab == 2) View.VISIBLE else View.GONE
+            for (i in 0 until tabRow.childCount) {
+                val item = tabRow.getChildAt(i) as? TextView ?: continue
+                item.alpha = if (i == tab) 1f else .58f
+                item.background = card(if (i == tab) 0xff31516a.toInt() else 0xff202d3b.toInt())
+            }
+        }
+        listOf("POSITION", "SIZE & STYLE", "AIM").forEachIndexed { index, title ->
+            val tab = TextView(this).apply {
+                text = title
+                gravity = Gravity.CENTER
+                textSize = 9f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.WHITE)
+                background = card(0xff202d3b.toInt())
+                setPadding(dp(3), dp(7), dp(3), dp(7))
+                setOnClickListener { selectEditorTab(index) }
+            }
+            tabRow.addView(tab, LinearLayout.LayoutParams(0, dp(30), 1f).apply {
+                if (index < 2) rightMargin = dp(4)
+            })
+        }
+        settings.addView(tabRow)
         selectedLabel = TextView(this).apply {
             textSize = 12f; typeface = Typeface.DEFAULT_BOLD
             setTextColor(0xff9be2ff.toInt())
         }
-        settings.addView(selectedLabel)
-        fun geometryBar(title: String): SeekBar {
-            settings.addView(TextView(this).apply {
+        geometrySection.addView(selectedLabel)
+        fun geometryBar(parent: LinearLayout, title: String): SeekBar {
+            parent.addView(TextView(this).apply {
                 text = title; textSize = 8f; setTextColor(0xff8d9cad.toInt())
                 setPadding(0, dp(2), 0, 0)
             })
-            return SeekBar(this).apply { max = 100; progress = 50 }.also { settings.addView(it) }
+            return SeekBar(this).apply { max = 100; progress = 50 }.also { parent.addView(it) }
         }
-        widthBar = geometryBar("WIDTH")
-        heightBar = geometryBar("HEIGHT")
-        roundnessBar = geometryBar("BUTTON ROUNDNESS")
-        settings.addView(TextView(this).apply {
+        widthBar = geometryBar(geometrySection, "WIDTH")
+        heightBar = geometryBar(geometrySection, "HEIGHT")
+        roundnessBar = geometryBar(styleSection, "BUTTON ROUNDNESS")
+        styleSection.addView(TextView(this).apply {
             text = "OPACITY"; textSize = 9f; setTextColor(0xff8d9cad.toInt())
             setPadding(0, dp(4), 0, 0)
         })
         opacityBar = SeekBar(this).apply { max = 100; progress = 30 }
-        settings.addView(opacityBar)
+        styleSection.addView(opacityBar)
 
         val advancedPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -234,9 +268,13 @@ class LayoutEditorActivity : Activity() {
             aimSettingsScroll.visibility = if (opening) View.VISIBLE else View.GONE
             aimSettingsToggle.text = if (opening) "AIM SETTINGS  ▴" else "AIM SETTINGS  ▾"
         }
-        settings.addView(aimSettingsToggle, LinearLayout.LayoutParams(-1, dp(36)).apply {
-            topMargin = dp(6)
+        aimSection.addView(aimSettingsToggle, LinearLayout.LayoutParams(-1, dp(32)).apply {
+            topMargin = dp(2)
         })
+        settings.addView(geometrySection)
+        settings.addView(styleSection)
+        settings.addView(aimSection)
+        selectEditorTab(0)
         editorPanel.addView(settings)
         editorPanel.addView(aimSettingsScroll, LinearLayout.LayoutParams(-1, dp(104)).apply { bottomMargin = dp(6) })
 
@@ -276,7 +314,10 @@ class LayoutEditorActivity : Activity() {
             setPadding(0, dp(4), 0, dp(8))
         }
         editorPanel.addView(grip, 0, LinearLayout.LayoutParams(-1, dp(34)))
-        root.addView(editorPanel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        val landscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        val screenWidth = resources.displayMetrics.widthPixels
+        val panelWidth = (screenWidth * if (landscape) .48f else .76f).roundToInt()
+        root.addView(editorPanel, FrameLayout.LayoutParams(panelWidth, -2, Gravity.BOTTOM or Gravity.START))
         setContentView(root)
         var panelExpanded = false
         fun setPanelExpanded(expanded: Boolean) {
