@@ -324,9 +324,10 @@ class LayoutEditorActivity : Activity() {
         val landscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
         val screenWidth = resources.displayMetrics.widthPixels
         val screenHeight = resources.displayMetrics.heightPixels
-        val panelWidth = (screenWidth * if (landscape) .50f else .76f).roundToInt()
-        val panelHeight = (screenHeight * if (landscape) .50f else .34f).roundToInt()
-        root.addView(editorPanel, FrameLayout.LayoutParams(panelWidth, panelHeight, Gravity.BOTTOM or Gravity.START))
+        // Keep the editor to exactly half of the available screen area:
+        // a half-width, full-height side panel leaves the live preview visible.
+        val panelWidth = (screenWidth * .50f).roundToInt()
+        root.addView(editorPanel, FrameLayout.LayoutParams(panelWidth, screenHeight, Gravity.START or Gravity.TOP))
         setContentView(root)
         var panelExpanded = false
         fun setPanelExpanded(expanded: Boolean) {
