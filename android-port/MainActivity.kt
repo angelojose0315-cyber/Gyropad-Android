@@ -67,14 +67,14 @@ class MainActivity : Activity() {
             setPadding(dp(14), 0, 0, 0)
         }
         brandText.addView(TextView(this).apply {
-            text = "GYROPAD"
+            text = "TOUCHPAD"
             textSize = 22f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(0xfff4f7fb.toInt())
             letterSpacing = .12f
         })
         brandText.addView(TextView(this).apply {
-            text = "TOUCH CONTROLLER  /  GEFORCE NOW"
+            text = "VIRTUAL CONTROLLER  /  GEFORCE NOW"
             textSize = 10f
             setTextColor(0xff8c9aaa.toInt())
             letterSpacing = .08f
@@ -117,7 +117,7 @@ class MainActivity : Activity() {
             GamepadBridge.publishNeutral()
         })
         val note = TextView(this).apply {
-            text = "TIP  ·  Long-press the floating gamepad bubble to open customization. Choose MOVE CONTROLS, then drag any control directly on screen and save."
+            text = "TIP  ·  Long-press the floating gamepad to open the resizable editor. Move the panel out of the way, then drag, resize and tune controls without closing it."
             textSize = 11f
             setTextColor(0xff8190a1.toInt())
             setPadding(dp(4), dp(20), dp(4), dp(8))
