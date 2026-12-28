@@ -32,7 +32,6 @@ class LayoutEditorActivity : Activity() {
     private lateinit var selectedLabel: TextView
     private lateinit var sizeBar: SeekBar
     private lateinit var opacityBar: SeekBar
-    private lateinit var resizeHandle: TextView
     private val controlViews = linkedMapOf<String, TextView>()
     private val labels = linkedMapOf(
         "AIM" to "AIM", "LEFT_STICK" to "L-STICK",
@@ -131,10 +130,12 @@ class LayoutEditorActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.statusBarColor = 0xff0b1018.toInt()
         window.navigationBarColor = 0xff0b1018.toInt()
-        val root = LinearLayout(this).apply {
+        val root = FrameLayout(this).apply { setBackgroundColor(0xff0b1018.toInt()) }
+        val editorPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(16), dp(16), dp(12))
-            setBackgroundColor(0xff0b1018.toInt())
+            setPadding(dp(12), dp(8), dp(12), dp(10))
+            background = card(0xf015202d.toInt(), 0x667edbff)
+            elevation = dp(18).toFloat()
         }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -153,16 +154,14 @@ class LayoutEditorActivity : Activity() {
             setTextColor(Color.WHITE)
             setOnClickListener { finishAndRestore(false) }
         }, LinearLayout.LayoutParams(dp(42), dp(48)))
-        root.addView(header)
+        editorPanel.addView(header)
 
         preview = FrameLayout(this).apply {
             background = card(0xff111c29.toInt(), 0x557edbff)
             clipChildren = true
             clipToPadding = true
         }
-        root.addView(preview, LinearLayout.LayoutParams(-1, 0, 1f).apply {
-            bottomMargin = dp(12)
-        })
+        root.addView(preview, FrameLayout.LayoutParams(-1, -1))
 
         val settings = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -217,12 +216,6 @@ class LayoutEditorActivity : Activity() {
         addAimSlider(advancedPanel, "FLICK ACTIVATION THRESHOLD", "aim_flick_threshold", .05f, .50f, .16f)
         addAimSlider(advancedPanel, "LEFT STICK DEAD ZONE", "left_stick_deadzone", 0f, .30f, .12f)
         addIntAimSlider(advancedPanel, "AIM RECENTER DELAY (MS)", "aim_recenter_delay_ms", 20, 150, 38)
-        val settingsScroll = ScrollView(this).apply {
-            isFillViewport = false
-            clipToPadding = false
-            addView(settings)
-        }
-
         val advancedToggle = action("AIM SETTINGS  ▾", false) { }
         val advancedScroll = ScrollView(this).apply {
             visibility = View.GONE
@@ -238,10 +231,8 @@ class LayoutEditorActivity : Activity() {
         settings.addView(advancedToggle, LinearLayout.LayoutParams(-1, dp(36)).apply {
             topMargin = dp(6)
         })
-        root.addView(settings)
-        root.addView(advancedScroll, LinearLayout.LayoutParams(-1, dp(150)).apply {
-            bottomMargin = dp(6)
-        })
+        editorPanel.addView(settings)
+        editorPanel.addView(advancedScroll, LinearLayout.LayoutParams(-1, dp(150)).apply { bottomMargin = dp(6) })
 
 
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -268,9 +259,48 @@ class LayoutEditorActivity : Activity() {
         editTools.addView(lockButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply { rightMargin = dp(4) })
         editTools.addView(action("UNDO", false) { undo() }, LinearLayout.LayoutParams(0, dp(40), 1f).apply { rightMargin = dp(4) })
         editTools.addView(action("REDO", false) { redo() }, LinearLayout.LayoutParams(0, dp(40), 1f))
-        root.addView(editTools, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
-        root.addView(actions)
+        editorPanel.addView(editTools, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+        editorPanel.addView(actions)
+        val grip = TextView(this).apply {
+            text = "━━━━   EDIT CONTROLS   ━━━━"
+            gravity = Gravity.CENTER
+            textSize = 11f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(0xffb9d9ee.toInt())
+            setPadding(0, dp(4), 0, dp(8))
+        }
+        editorPanel.addView(grip, 0, LinearLayout.LayoutParams(-1, dp(34)))
+        root.addView(editorPanel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         setContentView(root)
+        var panelExpanded = false
+        fun setPanelExpanded(expanded: Boolean) {
+            panelExpanded = expanded
+            grip.text = if (expanded) "━━━━   EDIT CONTROLS   ▾   ━━━━" else "━━━━   EDIT CONTROLS   ▴   ━━━━"
+            editorPanel.post {
+                val hidden = (editorPanel.height - dp(54)).coerceAtLeast(0).toFloat()
+                editorPanel.animate().translationY(if (expanded) 0f else hidden).setDuration(180).start()
+            }
+        }
+        var dragStartY = 0f
+        var panelStartTranslation = 0f
+        grip.setOnClickListener { setPanelExpanded(!panelExpanded) }
+        grip.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { dragStartY = event.rawY; panelStartTranslation = editorPanel.translationY; true }
+                MotionEvent.ACTION_MOVE -> {
+                    val hidden = (editorPanel.height - dp(54)).coerceAtLeast(0).toFloat()
+                    editorPanel.translationY = (panelStartTranslation + event.rawY - dragStartY).coerceIn(0f, hidden)
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    val hidden = (editorPanel.height - dp(54)).coerceAtLeast(0).toFloat()
+                    setPanelExpanded(editorPanel.translationY < hidden / 2f)
+                    true
+                }
+                else -> true
+            }
+        }
+        editorPanel.post { setPanelExpanded(false) }
 
         sizeBar.setOnSeekBarChangeListener(listener { applySelectedSize(it) })
         opacityBar.setOnSeekBarChangeListener(listener {
@@ -386,7 +416,6 @@ class LayoutEditorActivity : Activity() {
                         params.topMargin = (if (snapToGrid) ((rawY + grid/2) / grid) * grid else rawY)
                             .coerceIn(0, max(0, previewHeight - params.height))
                         v.layoutParams = params
-                        if (key == selectedKey) positionResizeHandle()
                         true
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> true
@@ -396,55 +425,7 @@ class LayoutEditorActivity : Activity() {
             controlViews[key] = view
             preview.addView(view, lp)
         }
-        resizeHandle = TextView(this).apply {
-            text = "↘"
-            textSize = 18f
-            gravity = Gravity.CENTER
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(0xff07131f.toInt())
-            background = card(0xff8bd5ff.toInt(), 0xffd8f3ff.toInt())
-            elevation = dp(8).toFloat()
-            contentDescription = "Drag to resize selected control"
-            setOnTouchListener { handle, event ->
-                val target = controlViews[selectedKey] ?: return@setOnTouchListener true
-                when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        recordUndo()
-                        val lp = target.layoutParams as FrameLayout.LayoutParams
-                        handle.tag = floatArrayOf(event.rawX, event.rawY, lp.width.toFloat(), lp.height.toFloat())
-                        true
-                    }
-                    MotionEvent.ACTION_MOVE -> {
-                        val start = handle.tag as? FloatArray ?: return@setOnTouchListener true
-                        val lp = target.layoutParams as FrameLayout.LayoutParams
-                        lp.width = max(dp(24), (start[2] + event.rawX - start[0]).roundToInt())
-                        lp.height = max(dp(22), (start[3] + event.rawY - start[1]).roundToInt())
-                        lp.width = lp.width.coerceAtMost((previewWidth - lp.leftMargin).coerceAtLeast(dp(24)))
-                        lp.height = lp.height.coerceAtMost((previewHeight - lp.topMargin).coerceAtLeast(dp(22)))
-                        target.layoutParams = lp
-                        positionResizeHandle()
-                        true
-                    }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> true
-                    else -> true
-                }
-            }
-        }
-        preview.addView(resizeHandle, FrameLayout.LayoutParams(dp(36), dp(36)))
         select(selectedKey)
-    }
-
-    private fun positionResizeHandle() {
-        if (!::resizeHandle.isInitialized) return
-        val target = controlViews[selectedKey] ?: return
-        val lp = target.layoutParams as FrameLayout.LayoutParams
-        val handleLp = resizeHandle.layoutParams as? FrameLayout.LayoutParams
-            ?: FrameLayout.LayoutParams(dp(36), dp(36))
-        handleLp.leftMargin = (lp.leftMargin + lp.width - dp(18)).coerceIn(0, max(0, previewWidth - dp(36)))
-        handleLp.topMargin = (lp.topMargin + lp.height - dp(18)).coerceIn(0, max(0, previewHeight - dp(36)))
-        resizeHandle.layoutParams = handleLp
-        target.bringToFront()
-        resizeHandle.bringToFront()
     }
 
     private fun select(key: String) {
@@ -455,7 +436,7 @@ class LayoutEditorActivity : Activity() {
                 if (id == key) 0xff8bd5ff.toInt() else 0x33ffffff
             )
         }
-        selectedLabel.text = "SELECTED  ·  ${labels[key] ?: key}  ·  drag ↘ to resize"
+        selectedLabel.text = "SELECTED  ·  ${labels[key] ?: key}"
         val p = placement(key)
         val d = defaults.getValue(key)
         val widthScale = if (d.w > 0f) p.w / d.w else 1f
@@ -463,7 +444,6 @@ class LayoutEditorActivity : Activity() {
         sizeBar.progress = ((widthScale.coerceIn(.4f, 3.4f) - .4f) / 3f * 150).roundToInt()
         opacityBar.progress = (prefs.getFloat("${key}_opacity", .30f) * 100).roundToInt().coerceIn(10, 100)
         suppressSlider = false
-        if (controlViews.isNotEmpty()) positionResizeHandle()
     }
 
     private fun applySelectedSize(progress: Int) {
@@ -478,7 +458,6 @@ class LayoutEditorActivity : Activity() {
         params.leftMargin = params.leftMargin.coerceIn(0, max(0, previewWidth - params.width))
         params.topMargin = params.topMargin.coerceIn(0, max(0, previewHeight - params.height))
         view.layoutParams = params
-        positionResizeHandle()
     }
 
     private fun resetPreview() {
