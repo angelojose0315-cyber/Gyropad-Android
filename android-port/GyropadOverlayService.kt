@@ -54,6 +54,8 @@ class GyropadOverlayService : Service() {
     private val aimRecenter = Runnable { if (aimPointer >= 0) GamepadBridge.setRight(0f, 0f) }
     private var stickPointer = -1
     private val activeButtonPointers = mutableMapOf<String, MutableSet<Int>>()
+    private val undoLayouts = java.util.ArrayDeque<JSONObject>()
+    private val redoLayouts = java.util.ArrayDeque<JSONObject>()
     private var stickCenterX = 0f
     private var stickCenterY = 0f
     private var stickKnob: View? = null
@@ -180,6 +182,7 @@ class GyropadOverlayService : Service() {
             MotionEvent.ACTION_DOWN -> {
                 dragKey = view.tag as? String
                 if (dragKey != null && prefs.getStringSet("locked_controls", emptySet())?.contains(dragKey) == true) return true
+                rememberLayout()
                 dragPointer = event.getPointerId(event.actionIndex)
                 dragStartX = event.rawX
                 dragStartY = event.rawY
@@ -847,6 +850,17 @@ class GyropadOverlayService : Service() {
         panel.addView(diagnostics)
         panel.addView(diagnosticsToggle)
 
+        val historyButtons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun historyButton(label: String, action: () -> Unit) = TextView(this).apply {
+            text = label; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = glass(10f, 0x55404b5a)
+            setOnClickListener { action() }
+        }
+        historyButtons.addView(historyButton("UNDO") { undoLayout() }, LinearLayout.LayoutParams(0, -2, 1f))
+        historyButtons.addView(historyButton("REDO") { redoLayout() }, LinearLayout.LayoutParams(0, -2, 1f))
+        panel.addView(historyButtons)
+
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val moveHint = TextView(this).apply {
             text = "FLOATING EDITOR  ·  Drag the header to move this panel. Drag the lower-right corner to resize it. The editor stays open while you position, resize and tune controls."
@@ -979,6 +993,53 @@ class GyropadOverlayService : Service() {
             }
         }
         refresh()
+    }
+
+    private fun layoutSnapshot(): JSONObject {
+        val snapshot = JSONObject()
+        controls.forEach { (key, view) ->
+            val lp = view.layoutParams as? WindowManager.LayoutParams ?: return@forEach
+            snapshot.put(key, JSONObject()
+                .put("x", lp.x.toDouble() / screenWidth().coerceAtLeast(1))
+                .put("y", lp.y.toDouble() / screenHeight().coerceAtLeast(1))
+                .put("w", lp.width.toDouble() / screenWidth().coerceAtLeast(1))
+                .put("h", lp.height.toDouble() / screenHeight().coerceAtLeast(1))
+                .put("opacity", view.alpha.toDouble()))
+        }
+        return snapshot
+    }
+
+    private fun rememberLayout() {
+        undoLayouts.addLast(layoutSnapshot())
+        while (undoLayouts.size > 30) undoLayouts.removeFirst()
+        redoLayouts.clear()
+    }
+
+    private fun restoreLayoutSnapshot(snapshot: JSONObject) {
+        controls.forEach { (key, view) ->
+            val saved = snapshot.optJSONObject(key) ?: return@forEach
+            val placement = Placement(
+                (saved.optDouble("x", 0.0) * screenWidth()).toFloat(),
+                (saved.optDouble("y", 0.0) * screenHeight()).toFloat(),
+                (saved.optDouble("w", 0.1) * screenWidth()).toFloat(),
+                (saved.optDouble("h", 0.1) * screenHeight()).toFloat()
+            )
+            try { wm.updateViewLayout(view, params(placement)) } catch (_: Exception) {}
+            view.alpha = saved.optDouble("opacity", .30).toFloat().coerceIn(.05f, 1f)
+        }
+        saveLayout()
+    }
+
+    private fun undoLayout() {
+        if (undoLayouts.isEmpty()) return
+        redoLayouts.addLast(layoutSnapshot())
+        restoreLayoutSnapshot(undoLayouts.removeLast())
+    }
+
+    private fun redoLayout() {
+        if (redoLayouts.isEmpty()) return
+        undoLayouts.addLast(layoutSnapshot())
+        restoreLayoutSnapshot(redoLayouts.removeLast())
     }
 
     private fun closeLayoutEditor() {
