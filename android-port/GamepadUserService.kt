@@ -13,6 +13,7 @@ class GamepadUserService : IGamepadService.Stub {
     @Volatile private var created = false
     @Volatile private var deviceFd = -1
     @Volatile private var lastError = "none"
+    @Volatile private var nativeLibraryLoaded = false
 
     constructor() : super() {
         Log.i(TAG, "GamepadUserService created without Context")
@@ -31,13 +32,18 @@ class GamepadUserService : IGamepadService.Stub {
     override fun startDevice(): Boolean {
         if (created && deviceFd >= 0) return true
         return try {
+            if (!nativeLibraryLoaded) {
+                System.loadLibrary("gamepad_uinput")
+                nativeLibraryLoaded = true
+            }
             deviceFd = nativeCreate()
             created = deviceFd >= 0
             lastError = if (created) "none" else "nativeCreate errno=${-deviceFd}"
             Log.i(TAG, "uinput create result fd=$deviceFd error=$lastError")
             created
         } catch (t: Throwable) {
-            Log.e(TAG, "Unable to create uinput device", t)
+            lastError = "${t.javaClass.simpleName}: ${t.message ?: "no detail"}"
+            Log.e(TAG, "Unable to create uinput device: $lastError", t)
             created = false
             deviceFd = -1
             false
@@ -67,7 +73,7 @@ class GamepadUserService : IGamepadService.Stub {
 
     override fun status(): String =
         "uid=" + android.system.Os.getuid() + ", pid=" + android.system.Os.getpid() +
-            ", uinput=" + if (created) "connected" else "disconnected" + ", error=" + lastError
+            ", uinput=" + (if (created) "connected" else "disconnected") + ", error=" + lastError
 
     override fun destroy() {
         stopDevice()
@@ -76,6 +82,5 @@ class GamepadUserService : IGamepadService.Stub {
 
     companion object {
         private const val TAG = "GamepadUinput"
-        init { System.loadLibrary("gamepad_uinput") }
     }
 }
