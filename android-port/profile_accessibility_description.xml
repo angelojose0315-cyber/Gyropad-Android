@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="profile_accessibility_description">Switches saved Touchpad controller profiles when a configured game app comes to the foreground. Window content is not read.</string>
+</resources>
