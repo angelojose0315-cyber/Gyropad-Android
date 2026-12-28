@@ -506,7 +506,7 @@ class GyropadOverlayService : Service() {
             text = "🎮"; textSize = 22f; gravity = Gravity.CENTER
             setTextColor(Color.WHITE); background = glass(50f, 0x99404b5a.toInt())
             elevation = dp(12).toFloat()
-            contentDescription = "Touchpad floating gamepad. Tap or hold to open layout editor; drag to move."
+            contentDescription = "Touchpad floating gamepad. Tap to show or hide controls. Hold to open customization. Drag to move."
         }
         val b = WindowManager.LayoutParams(dp(54), dp(54),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -1027,10 +1027,11 @@ class GyropadOverlayService : Service() {
             elevation = dp(24).toFloat()
         }
         val panelLp = WindowManager.LayoutParams(
-            screenWidth(),
-            screenHeight(),
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT
         ).apply {
