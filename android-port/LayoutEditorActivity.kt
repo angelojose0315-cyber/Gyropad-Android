@@ -1,0 +1,295 @@
+package com.gyropad.android
+
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Bundle
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.SeekBar
+import android.widget.TextView
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/**
+ * Dedicated in-app layout studio. It edits the same normalized preferences
+ * consumed by GyropadOverlayService, without creating a second overlay window.
+ */
+class LayoutEditorActivity : Activity() {
+    companion object {
+        const val EXTRA_RESUME_OVERLAY = "resume_overlay_after_layout_editor"
+    }
+
+    private val prefs by lazy { getSharedPreferences("gamepad_layout", MODE_PRIVATE) }
+    private lateinit var preview: FrameLayout
+    private lateinit var selectedLabel: TextView
+    private lateinit var sizeBar: SeekBar
+    private lateinit var opacityBar: SeekBar
+    private val controlViews = linkedMapOf<String, TextView>()
+    private val labels = linkedMapOf(
+        "AIM" to "AIM", "LEFT_STICK" to "L-STICK",
+        "A" to "A", "B" to "B", "X" to "X", "Y" to "Y",
+        "LB" to "LB", "RB" to "RB", "LT" to "LT", "RT" to "RT",
+        "SELECT" to "SELECT", "START" to "START", "L3" to "L3", "R3" to "R3",
+        "UP" to "↑", "DOWN" to "↓", "LEFT" to "←", "RIGHT" to "→"
+    )
+    private data class Placement(val x: Float, val y: Float, val w: Float, val h: Float)
+    private val defaults = mapOf(
+        "AIM" to Placement(.51f,.47f,.44f,.41f),
+        "LEFT_STICK" to Placement(.20f,.62f,.12f,.12f),
+        "LB" to Placement(.03f,.10f,.15f,.08f),
+        "LT" to Placement(.03f,.01f,.15f,.08f),
+        "RB" to Placement(.86f,.10f,.13f,.07f),
+        "RT" to Placement(.83f,.00f,.15f,.08f),
+        "SELECT" to Placement(.40f,.00f,.08f,.04f),
+        "START" to Placement(.52f,.00f,.08f,.04f),
+        "Y" to Placement(.70f,.00f,.045f,.08f),
+        "A" to Placement(.75f,.00f,.045f,.08f),
+        "X" to Placement(.70f,.08f,.045f,.08f),
+        "B" to Placement(.76f,.10f,.045f,.08f),
+        "R3" to Placement(.91f,.20f,.05f,.09f),
+        "UP" to Placement(.09f,.43f,.045f,.09f),
+        "LEFT" to Placement(.045f,.53f,.045f,.09f),
+        "RIGHT" to Placement(.135f,.53f,.045f,.09f),
+        "DOWN" to Placement(.09f,.63f,.045f,.09f),
+        "L3" to Placement(.045f,.79f,.045f,.09f)
+    )
+    private var selectedKey = "AIM"
+    private var suppressSlider = false
+    private var previewWidth = 1
+    private var previewHeight = 1
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).roundToInt()
+    private fun card(color: Int, stroke: Int = 0x33ffffff) = GradientDrawable().apply {
+        cornerRadius = dp(14).toFloat()
+        setColor(color)
+        setStroke(dp(1), stroke)
+    }
+    private fun placement(key: String): Placement {
+        val d = defaults.getValue(key)
+        return Placement(
+            prefs.getFloat("${key}_x", d.x), prefs.getFloat("${key}_y", d.y),
+            prefs.getFloat("${key}_w", d.w), prefs.getFloat("${key}_h", d.h)
+        )
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.statusBarColor = 0xff0b1018.toInt()
+        window.navigationBarColor = 0xff0b1018.toInt()
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(12))
+            setBackgroundColor(0xff0b1018.toInt())
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(12))
+        }
+        val heading = TextView(this).apply {
+            text = "LAYOUT STUDIO\nDrag controls to arrange your screen"
+            textSize = 17f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(0xfff0f6fc.toInt())
+        }
+        header.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(TextView(this).apply {
+            text = "×"; textSize = 28f; gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setOnClickListener { finishAndRestore(false) }
+        }, LinearLayout.LayoutParams(dp(42), dp(48)))
+        root.addView(header)
+
+        preview = FrameLayout(this).apply {
+            background = card(0xff111c29.toInt(), 0x557edbff)
+            clipChildren = true
+            clipToPadding = true
+        }
+        root.addView(preview, LinearLayout.LayoutParams(-1, 0, 1f).apply {
+            bottomMargin = dp(12)
+        })
+
+        val settings = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(10), dp(14), dp(8))
+            background = card(0xff141e2a.toInt())
+        }
+        selectedLabel = TextView(this).apply {
+            textSize = 12f; typeface = Typeface.DEFAULT_BOLD
+            setTextColor(0xff9be2ff.toInt())
+        }
+        settings.addView(selectedLabel)
+        settings.addView(TextView(this).apply {
+            text = "CONTROL SIZE"; textSize = 9f; setTextColor(0xff8d9cad.toInt())
+            setPadding(0, dp(8), 0, 0)
+        })
+        sizeBar = SeekBar(this).apply { max = 150; progress = 50 }
+        settings.addView(sizeBar)
+        settings.addView(TextView(this).apply {
+            text = "OPACITY"; textSize = 9f; setTextColor(0xff8d9cad.toInt())
+            setPadding(0, dp(4), 0, 0)
+        })
+        opacityBar = SeekBar(this).apply { max = 100; progress = 30 }
+        settings.addView(opacityBar)
+        root.addView(settings, LinearLayout.LayoutParams(-1, -2).apply {
+            bottomMargin = dp(10)
+        })
+
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        actions.addView(action("RESET", false) { resetPreview() },
+            LinearLayout.LayoutParams(0, dp(48), 1f).apply { rightMargin = dp(6) })
+        actions.addView(action("CANCEL", false) { finishAndRestore(false) },
+            LinearLayout.LayoutParams(0, dp(48), 1f).apply { rightMargin = dp(6) })
+        actions.addView(action("SAVE LAYOUT", true) { saveLayout(); finishAndRestore(true) },
+            LinearLayout.LayoutParams(0, dp(48), 1.35f))
+        root.addView(actions)
+        setContentView(root)
+
+        sizeBar.setOnSeekBarChangeListener(listener { applySelectedSize(it) })
+        opacityBar.setOnSeekBarChangeListener(listener {
+            if (!suppressSlider) controlViews[selectedKey]?.alpha = (it / 100f).coerceIn(.10f, 1f)
+        })
+        preview.post { buildPreview() }
+    }
+
+    private fun action(label: String, primary: Boolean, callback: () -> Unit) = TextView(this).apply {
+        text = label; gravity = Gravity.CENTER; textSize = 11f
+        typeface = Typeface.DEFAULT_BOLD
+        setTextColor(if (primary) 0xff07131f.toInt() else Color.WHITE)
+        background = card(if (primary) 0xff8bd5ff.toInt() else 0xff263443.toInt())
+        setOnClickListener { callback() }
+    }
+
+    private fun listener(change: (Int) -> Unit) = object : SeekBar.OnSeekBarChangeListener {
+        override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
+            if (fromUser) change(value)
+        }
+        override fun onStartTrackingTouch(bar: SeekBar?) {}
+        override fun onStopTrackingTouch(bar: SeekBar?) {}
+    }
+
+    private fun buildPreview() {
+        if (preview.width <= 0 || preview.height <= 0) return
+        previewWidth = preview.width; previewHeight = preview.height
+        preview.removeAllViews()
+        controlViews.clear()
+        labels.forEach { (key, label) ->
+            val p = placement(key)
+            val view = TextView(this).apply {
+                text = label
+                textSize = if (key == "AIM") 10f else 11f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setTextColor(0xffe9f5ff.toInt())
+                alpha = prefs.getFloat("${key}_opacity", .30f).coerceIn(.10f, 1f)
+                background = card(if (key == "AIM") 0x443b91b8 else 0x66505f70)
+                isClickable = true
+                contentDescription = "Drag ${labels[key]} to reposition"
+            }
+            val w = max(dp(24), (p.w * previewWidth).roundToInt())
+            val h = max(dp(22), (p.h * previewHeight).roundToInt())
+            val lp = FrameLayout.LayoutParams(w, h).apply {
+                leftMargin = (p.x * previewWidth).roundToInt().coerceIn(0, max(0, previewWidth - w))
+                topMargin = (p.y * previewHeight).roundToInt().coerceIn(0, max(0, previewHeight - h))
+                gravity = Gravity.TOP or Gravity.LEFT
+            }
+            view.setOnTouchListener { v, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        select(key)
+                        val params = v.layoutParams as FrameLayout.LayoutParams
+                        v.tag = floatArrayOf(event.rawX, event.rawY, params.leftMargin.toFloat(), params.topMargin.toFloat())
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val start = v.tag as? FloatArray ?: return@setOnTouchListener true
+                        val params = v.layoutParams as FrameLayout.LayoutParams
+                        params.leftMargin = (start[2] + event.rawX - start[0]).roundToInt()
+                            .coerceIn(0, max(0, previewWidth - params.width))
+                        params.topMargin = (start[3] + event.rawY - start[1]).roundToInt()
+                            .coerceIn(0, max(0, previewHeight - params.height))
+                        v.layoutParams = params
+                        true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> true
+                    else -> true
+                }
+            }
+            controlViews[key] = view
+            preview.addView(view, lp)
+        }
+        select(selectedKey)
+    }
+
+    private fun select(key: String) {
+        selectedKey = key
+        controlViews.forEach { (id, view) ->
+            view.background = card(
+                if (id == key) 0x99518fb0.toInt() else if (id == "AIM") 0x443b91b8 else 0x66505f70,
+                if (id == key) 0xff8bd5ff.toInt() else 0x33ffffff
+            )
+        }
+        selectedLabel.text = "SELECTED  ·  ${labels[key] ?: key}"
+        val p = placement(key)
+        val d = defaults.getValue(key)
+        val widthScale = if (d.w > 0f) p.w / d.w else 1f
+        suppressSlider = true
+        sizeBar.progress = ((widthScale.coerceIn(.4f, 3.4f) - .4f) / 3f * 150).roundToInt()
+        opacityBar.progress = (prefs.getFloat("${key}_opacity", .30f) * 100).roundToInt().coerceIn(10, 100)
+        suppressSlider = false
+    }
+
+    private fun applySelectedSize(progress: Int) {
+        if (suppressSlider) return
+        val d = defaults.getValue(selectedKey)
+        val scale = .4f + progress / 150f * 3f
+        val view = controlViews[selectedKey] ?: return
+        val params = view.layoutParams as FrameLayout.LayoutParams
+        params.width = max(dp(24), (d.w * previewWidth * scale).roundToInt())
+        params.height = max(dp(22), (d.h * previewHeight * scale).roundToInt())
+        params.leftMargin = params.leftMargin.coerceIn(0, max(0, previewWidth - params.width))
+        params.topMargin = params.topMargin.coerceIn(0, max(0, previewHeight - params.height))
+        view.layoutParams = params
+    }
+
+    private fun resetPreview() {
+        defaults.keys.forEach { key ->
+            prefs.edit().remove("${key}_x").remove("${key}_y")
+                .remove("${key}_w").remove("${key}_h")
+                .putFloat("${key}_opacity", .30f).apply()
+        }
+        buildPreview()
+    }
+
+    private fun saveLayout() {
+        val edit = prefs.edit().putInt("layout_version", 3)
+            .putLong("layout_saved_at_ms", System.currentTimeMillis())
+        controlViews.forEach { (key, view) ->
+            val lp = view.layoutParams as FrameLayout.LayoutParams
+            edit.putFloat("${key}_x", lp.leftMargin.toFloat() / previewWidth.coerceAtLeast(1))
+            edit.putFloat("${key}_y", lp.topMargin.toFloat() / previewHeight.coerceAtLeast(1))
+            edit.putFloat("${key}_w", lp.width.toFloat() / previewWidth.coerceAtLeast(1))
+            edit.putFloat("${key}_h", lp.height.toFloat() / previewHeight.coerceAtLeast(1))
+            edit.putFloat("${key}_opacity", view.alpha.coerceIn(.10f, 1f))
+        }
+        check(edit.commit()) { "Android could not save the layout" }
+    }
+
+    private fun finishAndRestore(saved: Boolean) {
+        val resume = intent.getBooleanExtra(EXTRA_RESUME_OVERLAY, false)
+        if (resume) startService(Intent(this, GyropadOverlayService::class.java))
+        setResult(if (saved) RESULT_OK else RESULT_CANCELED)
+        finish()
+    }
+
+    override fun onBackPressed() {
+        finishAndRestore(false)
+    }
+}
