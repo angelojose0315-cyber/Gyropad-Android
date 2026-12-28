@@ -24,6 +24,7 @@ import android.widget.SeekBar
 import android.widget.Spinner
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -76,7 +77,26 @@ class GyropadOverlayService : Service() {
         super.onCreate()
         if (!Settings.canDrawOverlays(this)) { stopSelf(); return }
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
-        buildOverlay()
+        try {
+            buildOverlay()
+            Log.i("TouchpadOverlay", "Touch controls started; ${controls.size} controls attached.")
+        } catch (t: Throwable) {
+            // A failed WindowManager attachment or malformed saved layout must not
+            // crash the whole Touchpad process. Remove anything attached so far.
+            Log.e("TouchpadOverlay", "Unable to start touch controls", t)
+            views.toList().forEach { view ->
+                try { wm.removeViewImmediate(view) } catch (_: Throwable) {}
+            }
+            views.clear()
+            controls.clear()
+            GamepadBridge.publishNeutral()
+            Toast.makeText(
+                this,
+                "Touch controls could not start: ${t.message ?: t.javaClass.simpleName}",
+                Toast.LENGTH_LONG
+            ).show()
+            stopSelf()
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -192,7 +212,19 @@ class GyropadOverlayService : Service() {
         view.alpha = prefs.getFloat("${key}_opacity", .30f)
         view.tag = key
         view.visibility = if (controlsVisible) View.VISIBLE else View.GONE
-        view.setOnTouchListener { v, e -> handleControlTouch(key, v, e) }
+        view.setOnTouchListener { v, e ->
+            try {
+                handleControlTouch(key, v, e)
+            } catch (t: Throwable) {
+                Log.e("TouchpadOverlay", "Input handling failed for control $key", t)
+                inputHandler.removeCallbacks(aimRecenter)
+                aimPointer = -1
+                stickPointer = -1
+                activeButtonPointers.values.forEach { it.clear() }
+                GamepadBridge.publishNeutral()
+                true
+            }
+        }
         controls[key] = view
         val lp = params(p)
         wm.addView(view, lp)
@@ -612,7 +644,10 @@ class GyropadOverlayService : Service() {
         inputHandler.removeCallbacks(aimRecenter)
         // Preserve the current geometry even if Android stops/recreates the
         // overlay during a controller disconnect or service lifecycle change.
-        if (controls.isNotEmpty()) saveLayout()
+        if (controls.isNotEmpty()) {
+            try { saveLayout() }
+            catch (t: Throwable) { Log.e("TouchpadOverlay", "Unable to persist layout during shutdown", t) }
+        }
         GamepadBridge.publishNeutral()
         views.forEach { try { wm.removeView(it) } catch (_: Exception) {} }
         views.clear(); controls.clear()
