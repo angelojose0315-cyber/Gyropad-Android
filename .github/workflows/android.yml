@@ -131,3 +131,5 @@ jobs:
           name: Touchpad-Android-APK
           path: source/GyropadAndroid/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+# Keep the Android build workflow aligned with the current overlay and layout editor sources.
