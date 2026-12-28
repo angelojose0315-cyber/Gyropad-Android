@@ -12,6 +12,7 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.SeekBar
+import android.widget.ScrollView
 import android.widget.TextView
 import kotlin.math.max
 import kotlin.math.min
@@ -198,8 +199,13 @@ class LayoutEditorActivity : Activity() {
         addAimSlider(settings, "FLICK ACTIVATION THRESHOLD", "aim_flick_threshold", .05f, .50f, .16f)
         addAimSlider(settings, "LEFT STICK DEAD ZONE", "left_stick_deadzone", 0f, .30f, .12f)
         addIntAimSlider(settings, "AIM RECENTER DELAY (MS)", "aim_recenter_delay_ms", 20, 150, 38)
-        root.addView(settings, LinearLayout.LayoutParams(-1, -2).apply {
-            bottomMargin = dp(10)
+        val settingsScroll = ScrollView(this).apply {
+            isFillViewport = false
+            clipToPadding = false
+            addView(settings)
+        }
+        root.addView(settingsScroll, LinearLayout.LayoutParams(-1, dp(112)).apply {
+            bottomMargin = dp(8)
         })
 
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
