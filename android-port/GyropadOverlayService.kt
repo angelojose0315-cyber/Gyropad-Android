@@ -1,6 +1,5 @@
 package com.gyropad.android
 
-import android.app.AlertDialog
 import android.app.Service
 import android.content.Intent
 import android.content.res.Configuration
@@ -42,6 +41,8 @@ class GyropadOverlayService : Service() {
     private var controlsVisible = true
     private var selectedKey = "AIM"
     private var editSaveChip: View? = null
+    private var editorView: View? = null
+    private var aimKnob: View? = null
     private var aimLastX = 0f
     private var aimLastY = 0f
     private var aimPointer = -1
@@ -216,8 +217,9 @@ class GyropadOverlayService : Service() {
                         aimLastX = e.getX(e.actionIndex) + (view.layoutParams as WindowManager.LayoutParams).x
                         aimLastY = e.getY(e.actionIndex) + (view.layoutParams as WindowManager.LayoutParams).y
                         aimLastTime = e.eventTime
-                        aimDownX = aimLastX
-                        aimDownY = aimLastY
+                        val aimLp = view.layoutParams as WindowManager.LayoutParams
+                        aimDownX = aimLp.x + view.width / 2f
+                        aimDownY = aimLp.y + view.height / 2f
                         inputHandler.removeCallbacks(aimRecenter)
                         GamepadBridge.setRight(0f, 0f)
                         view.alpha = .22f
@@ -249,6 +251,8 @@ class GyropadOverlayService : Service() {
                                 val ny = ((y - aimDownY) / radius).coerceIn(-1f, 1f)
                                 val magnitude = kotlin.math.sqrt(nx * nx + ny * ny).coerceAtLeast(1f)
                                 val scale = min(1f, 1f / magnitude)
+                                aimKnob?.translationX = nx * scale * radius
+                                aimKnob?.translationY = ny * scale * radius
                                 GamepadBridge.setRight(nx * scale, ny * scale)
                             } else {
                                 // Normalize physical pixels to dp to keep aim speed consistent across densities.
@@ -275,6 +279,8 @@ class GyropadOverlayService : Service() {
                             e.getPointerId(e.actionIndex) == aimPointer) {
                             inputHandler.removeCallbacks(aimRecenter)
                             GamepadBridge.setRight(0f, 0f)
+                            aimKnob?.translationX = 0f
+                            aimKnob?.translationY = 0f
                             aimPointer = -1
                         }
                         view.alpha = prefs.getFloat("AIM_opacity", .30f)
@@ -383,14 +389,27 @@ class GyropadOverlayService : Service() {
     }
 
     private fun buildOverlay() {
-        val aim = TextView(this).apply {
+        val aim = FrameLayout(this).apply { background = glass(28f, 0x333c4654) }
+        val aimLabel = TextView(this).apply {
             text = "AIM  •  SWIPE"
             textSize = 12f
             gravity = Gravity.CENTER
             setTextColor(0xccffffff.toInt())
-            background = glass(28f, 0x333c4654)
         }
+        aim.addView(aimLabel, FrameLayout.LayoutParams(-1, -1))
+        val rightKnob = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0x887edbff.toInt())
+                setStroke(dp(2), 0xccffffff.toInt())
+            }
+            visibility = View.GONE
+        }
+        aim.addView(rightKnob, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.CENTER))
+        aim.tag = "AIM"
+        aimKnob = rightKnob
         addControl("AIM", aim)
+        updateAimAppearance()
 
         val stick = FrameLayout(this).apply { background = glass(100f, 0x443c4654) }
         val knob = View(this).apply { background = GradientDrawable().apply {
@@ -414,8 +433,8 @@ class GyropadOverlayService : Service() {
         val bubble = TextView(this).apply {
             text = "🎮"; textSize = 22f; gravity = Gravity.CENTER
             setTextColor(Color.WHITE); background = glass(50f, 0x99404b5a.toInt())
-            setOnClickListener { toggleControls() }
-            setOnLongClickListener { showLayoutEditor(); true }
+            elevation = dp(12).toFloat()
+            contentDescription = "Gyropad floating gamepad. Tap to show or hide controls; hold to customize; drag to move."
         }
         val b = WindowManager.LayoutParams(dp(54), dp(54),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -423,7 +442,74 @@ class GyropadOverlayService : Service() {
             PixelFormat.TRANSLUCENT).apply {
             gravity = Gravity.TOP or Gravity.RIGHT; x = dp(16); y = dp(80)
         }
+        var bubbleDownX = 0f; var bubbleDownY = 0f
+        var bubbleOriginX = b.x; var bubbleOriginY = b.y
+        var bubbleMoved = false; var longPressTriggered = false
+        val longPress = Runnable { longPressTriggered = true; showLayoutEditor() }
+        bubble.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    bubbleDownX = event.rawX; bubbleDownY = event.rawY
+                    bubbleOriginX = (v.layoutParams as WindowManager.LayoutParams).x
+                    bubbleOriginY = (v.layoutParams as WindowManager.LayoutParams).y
+                    bubbleMoved = false; longPressTriggered = false
+                    v.animate().scaleX(1.12f).scaleY(1.12f).alpha(.92f).setDuration(100).start()
+                    inputHandler.postDelayed(longPress, 520L)
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - bubbleDownX; val dy = event.rawY - bubbleDownY
+                    if (kotlin.math.abs(dx) > dp(7) || kotlin.math.abs(dy) > dp(7)) {
+                        bubbleMoved = true
+                        inputHandler.removeCallbacks(longPress)
+                        val lp = v.layoutParams as WindowManager.LayoutParams
+                        lp.x = (bubbleOriginX - dx.roundToInt()).coerceIn(0, max(0, screenWidth() - lp.width))
+                        lp.y = (bubbleOriginY + dy.roundToInt()).coerceIn(0, max(0, screenHeight() - lp.height))
+                        wm.updateViewLayout(v, lp)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    inputHandler.removeCallbacks(longPress)
+                    v.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(120).start()
+                    if (event.actionMasked == MotionEvent.ACTION_UP && !bubbleMoved && !longPressTriggered) toggleControls()
+                    true
+                }
+                MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> {
+                    v.animate().scaleX(1.08f).scaleY(1.08f).alpha(1f).setDuration(90).start(); true
+                }
+                MotionEvent.ACTION_HOVER_EXIT -> {
+                    v.animate().scaleX(1f).scaleY(1f).alpha(.82f).setDuration(120).start(); true
+                }
+                else -> true
+            }
+        }
         wm.addView(bubble, b); views.add(bubble)
+    }
+
+    private fun updateAimAppearance() {
+        val aim = controls["AIM"] as? FrameLayout ?: return
+        val label = aim.getChildAt(0) as? TextView ?: return
+        val rightStick = (prefs.getString("aim_mode", "touchpad") ?: "touchpad") == "right_stick"
+        if (rightStick) {
+            aim.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0x554b6176)
+                setStroke(dp(2), 0xbbd9efff.toInt())
+            }
+            label.text = "R"
+            label.textSize = 14f
+            label.alpha = .5f
+            aimKnob?.visibility = View.VISIBLE
+            aimKnob?.translationX = 0f; aimKnob?.translationY = 0f
+        } else {
+            aim.background = glass(28f, 0x333c4654)
+            label.text = "AIM  •  SWIPE"
+            label.textSize = 12f
+            label.alpha = 1f
+            aimKnob?.visibility = View.GONE
+            aimKnob?.translationX = 0f; aimKnob?.translationY = 0f
+        }
     }
 
     private fun buttonView(label: String, dpad: Boolean): View = TextView(this).apply {
@@ -564,10 +650,11 @@ class GyropadOverlayService : Service() {
         aimMode.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
             override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
-                prefs.edit().putString("aim_mode", if (position == 1) "right_stick" else "touchpad").apply()
+                prefs.edit().putString("aim_mode", if (position == 1) "right_stick" else "touchpad").commit()
                 inputHandler.removeCallbacks(aimRecenter)
                 GamepadBridge.setRight(0f, 0f)
                 aimPointer = -1
+                updateAimAppearance()
             }
         }
         panel.addView(aimMode)
@@ -712,7 +799,6 @@ class GyropadOverlayService : Service() {
             setPadding(dp(2), dp(8), dp(2), dp(10))
         }
         panel.addView(moveHint)
-        lateinit var dialog: AlertDialog
         val edit = TextView(this).apply {
             text = "TOUCH & DRAG"; setTextColor(Color.WHITE); gravity = Gravity.CENTER
             setPadding(dp(10), dp(12), dp(10), dp(12))
@@ -720,18 +806,17 @@ class GyropadOverlayService : Service() {
                 editMode = true
                 controls.values.forEach { it.alpha = .58f }
                 showEditSaveChip()
-                dialog.dismiss()
             }
         }
         val save = TextView(this).apply {
             text = "SAVE LAYOUT"; setTextColor(Color.WHITE); gravity = Gravity.CENTER
             setPadding(dp(10), dp(12), dp(10), dp(12))
-            setOnClickListener { saveLayout(); editMode = false; dialog.dismiss() }
+            setOnClickListener { saveLayout(); editMode = false; controls.values.forEach { it.alpha = prefs.getFloat("${it.tag}_opacity", .30f) }; closeLayoutEditor() }
         }
         val reset = TextView(this).apply {
             text = "RESET"; setTextColor(Color.WHITE); gravity = Gravity.CENTER
             setPadding(dp(10), dp(12), dp(10), dp(12))
-            setOnClickListener { resetLayout(); dialog.dismiss(); showLayoutEditor() }
+            setOnClickListener { resetLayout(); refresh() }
         }
         buttons.addView(edit, LinearLayout.LayoutParams(0, -2, 1f))
         buttons.addView(save, LinearLayout.LayoutParams(0, -2, 1f))
@@ -741,40 +826,62 @@ class GyropadOverlayService : Service() {
             isFillViewport = true
             addView(panel)
         }
-        dialog = AlertDialog.Builder(this).setView(scroller).setNegativeButton("CLOSE", null).create()
-        dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
-        dialog.show()
-        dialog.window?.setLayout(
-            min((screenWidth() * .92f).roundToInt(), dp(620)),
-            (screenHeight() * .88f).roundToInt().coerceAtLeast(dp(240))
-        )
-        dialog.window?.let { window ->
-            window.setBackgroundDrawableResource(android.R.color.transparent)
-            window.attributes = window.attributes.apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = dp(32) }
+        val close = TextView(this).apply {
+            text = "×"; textSize = 25f; gravity = Gravity.CENTER
+            setTextColor(Color.WHITE); setPadding(dp(12), 0, dp(12), 0)
+            setOnClickListener { closeLayoutEditor() }
         }
-        var panelDragX = 0f
-        var panelDragY = 0f
-        var panelWindowX = 0
-        var panelWindowY = dp(32)
-        title.setOnTouchListener { _, event ->
-            val window = dialog.window ?: return@setOnTouchListener true
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(title, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(close, LinearLayout.LayoutParams(dp(44), dp(44)))
+            background = glass(12f, 0x332b3542)
+        }
+        // Replace the original title row with a compact draggable header.
+        panel.removeView(title)
+        panel.addView(header, 0)
+        val editorRoot = FrameLayout(this).apply {
+            background = glass(22f, 0xf2171b22.toInt())
+            addView(scroller, FrameLayout.LayoutParams(-1, -1))
+            elevation = dp(24).toFloat()
+        }
+        val panelLp = WindowManager.LayoutParams(
+            min((screenWidth() * .92f).roundToInt(), dp(620)),
+            (screenHeight() * .82f).roundToInt().coerceAtLeast(dp(260)),
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = dp(24) }
+        editorView?.let { try { wm.removeView(it) } catch (_: Exception) {} }
+        wm.addView(editorRoot, panelLp)
+        editorView = editorRoot
+        var panelDragX = 0f; var panelDragY = 0f
+        var panelOriginX = 0; var panelOriginY = dp(24)
+        header.setOnTouchListener { _, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     panelDragX = event.rawX; panelDragY = event.rawY
-                    panelWindowX = window.attributes.x; panelWindowY = window.attributes.y
+                    val current = editorRoot.layoutParams as WindowManager.LayoutParams
+                    panelOriginX = current.x; panelOriginY = current.y
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    val attrs = window.attributes
-                    attrs.x = panelWindowX + (event.rawX - panelDragX).roundToInt()
-                    attrs.y = (panelWindowY + (event.rawY - panelDragY).roundToInt()).coerceIn(0, max(0, screenHeight() - dp(160)))
-                    window.attributes = attrs
+                    val attrs = editorRoot.layoutParams as WindowManager.LayoutParams
+                    attrs.x = panelOriginX + (event.rawX - panelDragX).roundToInt()
+                    attrs.y = (panelOriginY + (event.rawY - panelDragY).roundToInt()).coerceIn(0, max(0, screenHeight() - dp(180)))
+                    wm.updateViewLayout(editorRoot, attrs)
                     true
                 }
                 else -> true
             }
         }
         refresh()
+    }
+
+    private fun closeLayoutEditor() {
+        editorView?.let { try { wm.removeView(it) } catch (_: Exception) {} }
+        editorView = null
     }
 
     private fun showEditSaveChip() {
@@ -790,6 +897,7 @@ class GyropadOverlayService : Service() {
                 saveLayout()
                 editMode = false
                 controls.values.forEach { it.alpha = prefs.getFloat("${it.tag}_opacity", .30f) }
+            closeLayoutEditor()
                 try { wm.removeView(this) } catch (_: Exception) {}
                 views.remove(this)
                 editSaveChip = null
@@ -871,6 +979,7 @@ class GyropadOverlayService : Service() {
         // overlay during a controller disconnect or service lifecycle change.
         if (controls.isNotEmpty()) saveLayout()
         GamepadBridge.publishNeutral()
+        closeLayoutEditor()
         views.forEach { try { wm.removeView(it) } catch (_: Exception) {} }
         views.clear(); controls.clear(); editSaveChip = null
         super.onDestroy()
