@@ -62,7 +62,7 @@ class GyropadOverlayService : Service() {
             if (aimPointer < 0) return
             // Hold the last measured finger velocity across touch-event gaps.
             // Once the finger is genuinely idle, smoothly ramp the virtual stick to zero.
-            if (android.os.SystemClock.uptimeMillis() - aimLastMotionAt > 120L) {
+            if (android.os.SystemClock.uptimeMillis() - aimLastMotionAt > 220L) {
                 aimTargetX = 0f
                 aimTargetY = 0f
             }
@@ -334,11 +334,17 @@ class GyropadOverlayService : Service() {
                                 // fast movement spike and slow movement feel inconsistent.
                                 fun shapeAxis(deltaPixels: Float, sensitivity: Float): Float {
                                     val velocityDpPerSecond = (deltaPixels / density) * (1000f / elapsed)
-                                    val raw = velocityDpPerSecond / 1500f * sensitivity
-                                    val magnitude = kotlin.math.abs(raw)
-                                    if (magnitude < .0002f) return 0f
-                                    val precise = magnitude.coerceIn(0f, 1f).pow(curve.coerceIn(.90f, 1.20f))
-                                    return kotlin.math.sign(raw) * precise.coerceIn(0f, .72f)
+                                    val speed = kotlin.math.abs(velocityDpPerSecond)
+                                    // Controller games apply their own right-stick deadzone.
+                                    // A tiny analog value can therefore be discarded even
+                                    // though Android delivered the finger movement correctly.
+                                    // Keep a small physical-noise gate, then remap the usable
+                                    // velocity range above the typical game deadzone.
+                                    if (speed < 3.0f) return 0f
+                                    val raw = (speed / 1100f * sensitivity).coerceIn(0f, 1f)
+                                    val curved = raw.pow(curve.coerceIn(.90f, 1.20f))
+                                    val compensated = .18f + curved * .42f
+                                    return kotlin.math.sign(velocityDpPerSecond) * compensated.coerceIn(.18f, .60f)
                                 }
                                 aimTargetX = shapeAxis(totalDx, sx)
                                 aimTargetY = shapeAxis(totalDy * invertY, sy)
