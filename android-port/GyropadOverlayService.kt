@@ -62,7 +62,7 @@ class GyropadOverlayService : Service() {
             if (aimPointer < 0) return
             // Hold the last measured finger velocity across touch-event gaps.
             // Once the finger is genuinely idle, smoothly ramp the virtual stick to zero.
-            if (android.os.SystemClock.uptimeMillis() - aimLastMotionAt > 90L) {
+            if (android.os.SystemClock.uptimeMillis() - aimLastMotionAt > 120L) {
                 aimTargetX = 0f
                 aimTargetY = 0f
             }
@@ -71,8 +71,8 @@ class GyropadOverlayService : Service() {
             val frameAlpha = (1f - kotlin.math.exp(-16f / 42f)).coerceIn(.15f, .55f)
             aimOutputX += (aimTargetX - aimOutputX) * frameAlpha
             aimOutputY += (aimTargetY - aimOutputY) * frameAlpha
-            if (kotlin.math.abs(aimOutputX) < .0012f) aimOutputX = 0f
-            if (kotlin.math.abs(aimOutputY) < .0012f) aimOutputY = 0f
+            if (kotlin.math.abs(aimOutputX) < .0002f) aimOutputX = 0f
+            if (kotlin.math.abs(aimOutputY) < .0002f) aimOutputY = 0f
             GamepadBridge.setRight(aimOutputX, aimOutputY)
             if (aimOutputX != 0f || aimOutputY != 0f || aimTargetX != 0f || aimTargetY != 0f) {
                 inputHandler.postDelayed(this, 16L)
@@ -336,7 +336,7 @@ class GyropadOverlayService : Service() {
                                     val velocityDpPerSecond = (deltaPixels / density) * (1000f / elapsed)
                                     val raw = velocityDpPerSecond / 1500f * sensitivity
                                     val magnitude = kotlin.math.abs(raw)
-                                    if (magnitude < .0012f) return 0f
+                                    if (magnitude < .0002f) return 0f
                                     val precise = magnitude.coerceIn(0f, 1f).pow(curve.coerceIn(.90f, 1.20f))
                                     return kotlin.math.sign(raw) * precise.coerceIn(0f, .72f)
                                 }
