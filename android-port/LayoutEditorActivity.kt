@@ -151,8 +151,8 @@ class LayoutEditorActivity : Activity() {
             setPadding(0, 0, 0, dp(5))
         }
         val heading = TextView(this).apply {
-            text = "LAYOUT STUDIO · Drag controls to arrange"
-            textSize = 14f
+            text = "LAYOUT STUDIO"
+            textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(0xfff0f6fc.toInt())
         }
