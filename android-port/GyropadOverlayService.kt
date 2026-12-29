@@ -347,11 +347,19 @@ class GyropadOverlayService : Service() {
                                     val raw = (speed / 1900f * sensitivity).coerceIn(0f, 1f)
                                     val curved = raw.pow(curve.coerceIn(.90f, 1.20f))
                                     val deadzoneCompensation = prefs.getBoolean("aim_right_stick_deadzone_compensation", false)
-                                    val output = if (deadzoneCompensation) {
+                                    val compensatedOutput = if (deadzoneCompensation) {
                                         (.14f + curved * .28f).coerceIn(0f, .42f)
                                     } else {
                                         (curved * .42f).coerceIn(0f, .42f)
                                     }
+                                    // Apply the user-selected right-stick deadzone, then
+                                    // rescale the remaining range so full-scale output is
+                                    // still reachable instead of losing the top of the axis.
+                                    val deadzone = prefs.getFloat("aim_right_stick_deadzone", .08f)
+                                        .coerceIn(0f, .30f)
+                                    val magnitude = compensatedOutput.coerceIn(0f, 1f)
+                                    val output = if (magnitude <= deadzone) 0f
+                                        else ((magnitude - deadzone) / (1f - deadzone)).coerceIn(0f, 1f)
                                     return kotlin.math.sign(velocityDpPerSecond) * output
                                 }
                                 aimTargetX = shapeAxis(totalDx, sx)
