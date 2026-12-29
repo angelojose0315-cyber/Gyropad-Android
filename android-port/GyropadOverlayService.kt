@@ -110,7 +110,7 @@ class GyropadOverlayService : Service() {
         controls.forEach { (key, view) ->
             val lp = params(placement(key))
             try { wm.updateViewLayout(view, lp) } catch (_: IllegalArgumentException) {}
-            view.alpha = prefs.getFloat("${key}_opacity", .30f).coerceIn(.10f, 1f)
+            view.alpha = prefs.getFloat("${key}_opacity", .30f).coerceIn(.01f, 1f).coerceIn(.01f, 1f)
             applyControlRoundness(key, view)
         }
         updateAimAppearance()
@@ -166,12 +166,12 @@ class GyropadOverlayService : Service() {
 
     private fun placement(key: String): Placement {
         val d = defaults.getValue(key)
-        return Placement(
-            prefs.getFloat("${key}_x", d.x) * screenWidth(),
-            prefs.getFloat("${key}_y", d.y) * screenHeight(),
-            prefs.getFloat("${key}_w", d.w) * screenWidth(),
-            prefs.getFloat("${key}_h", d.h) * screenHeight()
-        )
+        val x = prefs.getFloat("${key}_x", d.x) * screenWidth()
+        val y = prefs.getFloat("${key}_y", d.y) * screenHeight()
+        val w = prefs.getFloat("${key}_w", d.w) * screenWidth()
+        val h = prefs.getFloat("${key}_h", d.h) * screenHeight()
+        val size = min(w, h)
+        return if (key == "LEFT_STICK") Placement(x, y, size, size) else Placement(x, y, w, h)
     }
 
     private fun params(p: Placement) = WindowManager.LayoutParams(
@@ -292,7 +292,8 @@ class GyropadOverlayService : Service() {
                                 val distance = kotlin.math.sqrt(
                                     pendingAimDx * pendingAimDx + pendingAimDy * pendingAimDy
                                 )
-                                if (distance >= 0.55f) {
+                                val microThreshold = prefs.getFloat("aim_micro_threshold", .18f).coerceIn(.02f, .80f)
+                                if (distance >= microThreshold) {
                                     val moveX = pendingAimDx
                                     val moveY = pendingAimDy
                                     pendingAimDx = 0f
@@ -300,15 +301,16 @@ class GyropadOverlayService : Service() {
                                     val sx = prefs.getFloat("aim_sensitivity_x", .86f)
                                     val sy = prefs.getFloat("aim_sensitivity_y", .76f)
                                     val curve = prefs.getFloat("aim_precision_curve", .98f)
-                                    val frameNormalizedX = moveX * (16.67f / elapsedMs)
-                                    val frameNormalizedY = moveY * (16.67f / elapsedMs)
+                                    // Map physical finger travel directly to stick output.
+                                    // This removes frame-time dependency and makes tracking consistent.
+                                    val invertY = if (prefs.getBoolean("aim_invert_y", false)) -1f else 1f
                                     GamepadBridge.setRight(
-                                        aimAxis(frameNormalizedX, sx, curve),
-                                        aimAxis(frameNormalizedY, sy, curve)
+                                        aimAxis(moveX, sx, curve),
+                                        aimAxis(moveY * invertY, sy, curve)
                                     )
                                 }
                                 inputHandler.removeCallbacks(aimRecenter)
-                                inputHandler.postDelayed(aimRecenter, prefs.getInt("aim_recenter_delay_ms", 72).coerceIn(35, 180).toLong())
+                                inputHandler.postDelayed(aimRecenter, prefs.getInt("aim_recenter_delay_ms", 72).coerceIn(20, 180).toLong())
                             }
                             aimLastX = x; aimLastY = y; aimLastTime = e.eventTime
                         }
@@ -448,7 +450,13 @@ class GyropadOverlayService : Service() {
         addControl("AIM", aim)
         updateAimAppearance()
 
-        val stick = FrameLayout(this).apply { background = glass(100f, 0x443c4654) }
+        val stick = FrameLayout(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0x443c4654)
+                setStroke(dp(1), 0x66ffffff)
+            }
+        }
         val knob = View(this).apply { background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(0x66ffffff)
