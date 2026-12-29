@@ -50,8 +50,8 @@ class GyropadOverlayService : Service() {
     private var aimDownX = 0f
     private var aimDownY = 0f
     private val inputHandler = Handler(Looper.getMainLooper())
-    // Match Gyropad Glass 2.4.0: neutralize after a short pause even if the
-    // finger remains down, and always neutralize immediately on release.
+    // Match the reference user.js idle reset: neutralize after a brief pause
+    // while held, and immediately when the pointer is released.
     private val aimRecenter = Runnable {
         if (aimPointer >= 0) {
             GamepadBridge.setRight(0f, 0f)
@@ -407,16 +407,6 @@ class GyropadOverlayService : Service() {
         "UP" -> GamepadBridge.UP; "DOWN" -> GamepadBridge.DOWN
         "LEFT" -> GamepadBridge.LEFT; "RIGHT" -> GamepadBridge.RIGHT
         else -> 0
-    }
-
-    // Relative touchpad response: consistent linear sensitivity with a
-    // precision curve, but no distance-based flick boost or acceleration.
-    private fun aimAxis(delta: Float, sensitivity: Float, curve: Float): Float {
-        val raw = delta * sensitivity / 9.5f
-        val magnitude = kotlin.math.abs(raw)
-        if (magnitude < .00035f) return 0f
-        val precise = magnitude.coerceIn(0f, 1f).pow(curve.coerceIn(.80f, 1.60f))
-        return kotlin.math.sign(raw) * precise.coerceIn(0f, 1f)
     }
 
     private fun buildOverlay() {
