@@ -52,9 +52,26 @@ class GyropadOverlayService : Service() {
     private val inputHandler = Handler(Looper.getMainLooper())
     // Match the reference user.js idle reset: neutralize after a brief pause
     // while held, and immediately when the pointer is released.
-    private val aimRecenter = Runnable {
-        if (aimPointer >= 0) {
-            GamepadBridge.setRight(0f, 0f)
+    private var aimTargetX = 0f
+    private var aimTargetY = 0f
+    private var aimOutputX = 0f
+    private var aimOutputY = 0f
+    private var aimLastMotionAt = 0L
+    private val aimFrame = object : Runnable {
+        override fun run() {
+            if (aimPointer < 0) return
+            if (android.os.SystemClock.uptimeMillis() - aimLastMotionAt > 34L) {
+                aimTargetX = 0f
+                aimTargetY = 0f
+            }
+            aimOutputX += (aimTargetX - aimOutputX) * .62f
+            aimOutputY += (aimTargetY - aimOutputY) * .62f
+            if (kotlin.math.abs(aimOutputX) < .008f) aimOutputX = 0f
+            if (kotlin.math.abs(aimOutputY) < .008f) aimOutputY = 0f
+            GamepadBridge.setRight(aimOutputX, aimOutputY)
+            if (aimOutputX != 0f || aimOutputY != 0f || aimTargetX != 0f || aimTargetY != 0f) {
+                inputHandler.postDelayed(this, 16L)
+            }
         }
     }
     private var stickPointer = -1
@@ -119,7 +136,7 @@ class GyropadOverlayService : Service() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         if (!::wm.isInitialized || controls.isEmpty()) return
-        inputHandler.removeCallbacks(aimRecenter)
+        inputHandler.removeCallbacks(aimFrame)
         aimPointer = -1; stickPointer = -1
         GamepadBridge.publishNeutral()
         // Layout coordinates are already stored as normalized screen fractions.
@@ -215,7 +232,7 @@ class GyropadOverlayService : Service() {
                 handleControlTouch(key, v, e)
             } catch (t: Throwable) {
                 Log.e("TouchpadOverlay", "Input handling failed for control $key", t)
-                inputHandler.removeCallbacks(aimRecenter)
+                inputHandler.removeCallbacks(aimFrame)
                 aimPointer = -1
                 stickPointer = -1
                 activeButtonPointers.values.forEach { it.clear() }
@@ -242,7 +259,10 @@ class GyropadOverlayService : Service() {
                         val aimLp = view.layoutParams as WindowManager.LayoutParams
                         aimDownX = aimLp.x + view.width / 2f
                         aimDownY = aimLp.y + view.height / 2f
-                        inputHandler.removeCallbacks(aimRecenter)
+                        inputHandler.removeCallbacks(aimFrame)
+                        aimTargetX = 0f; aimTargetY = 0f
+                        aimOutputX = 0f; aimOutputY = 0f
+                        aimLastMotionAt = e.eventTime
                         GamepadBridge.setRight(0f, 0f)
                     }
                     MotionEvent.ACTION_MOVE -> {
@@ -311,22 +331,19 @@ class GyropadOverlayService : Service() {
                                     val boost = 1f + (acceleration - 1f) * flickAmount
                                     return kotlin.math.sign(raw) * (precise * boost).coerceIn(0f, 1f)
                                 }
-                                GamepadBridge.setRight(
-                                    shapeAxis(totalDx, sx),
-                                    shapeAxis(totalDy * invertY, sy)
-                                )
-                                inputHandler.removeCallbacks(aimRecenter)
-                                inputHandler.postDelayed(
-                                    aimRecenter,
-                                    prefs.getInt("aim_recenter_delay_ms", 55).coerceIn(20, 180).toLong()
-                                )
+                                aimTargetX = shapeAxis(totalDx, sx)
+                                aimTargetY = shapeAxis(totalDy * invertY, sy)
+                                aimLastMotionAt = e.eventTime
+                                if (!inputHandler.hasCallbacks(aimFrame)) inputHandler.post(aimFrame)
                             }
                         }
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_UP -> {
                         if (e.actionMasked != MotionEvent.ACTION_POINTER_UP ||
                             e.getPointerId(e.actionIndex) == aimPointer) {
-                            inputHandler.removeCallbacks(aimRecenter)
+                            inputHandler.removeCallbacks(aimFrame)
+                            aimTargetX = 0f; aimTargetY = 0f
+                            aimOutputX = 0f; aimOutputY = 0f
                             GamepadBridge.setRight(0f, 0f)
                             aimKnob?.translationX = 0f
                             aimKnob?.translationY = 0f
@@ -610,7 +627,7 @@ class GyropadOverlayService : Service() {
     private fun toggleControls() {
         controlsVisible = !controlsVisible
         if (!controlsVisible) {
-            inputHandler.removeCallbacks(aimRecenter)
+            inputHandler.removeCallbacks(aimFrame)
             aimPointer = -1
             stickPointer = -1
             activeButtonPointers.clear()
@@ -654,7 +671,7 @@ class GyropadOverlayService : Service() {
 
 
     override fun onDestroy() {
-        inputHandler.removeCallbacks(aimRecenter)
+        inputHandler.removeCallbacks(aimFrame)
         // Preserve the current geometry even if Android stops/recreates the
         // overlay during a controller disconnect or service lifecycle change.
         if (controls.isNotEmpty()) {
