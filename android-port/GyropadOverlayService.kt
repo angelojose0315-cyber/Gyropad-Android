@@ -68,7 +68,7 @@ class GyropadOverlayService : Service() {
             }
             // Time-based low-pass filtering keeps irregular Android MotionEvent
             // delivery from appearing as camera jerks, without a long fixed delay.
-            val frameAlpha = (1f - kotlin.math.exp(-16f / 42f)).coerceIn(.15f, .55f)
+            val frameAlpha = (1f - kotlin.math.exp(-16f / 55f)).coerceIn(.15f, .55f)
             aimOutputX += (aimTargetX - aimOutputX) * frameAlpha
             aimOutputY += (aimTargetY - aimOutputY) * frameAlpha
             if (kotlin.math.abs(aimOutputX) < .0002f) aimOutputX = 0f
@@ -340,17 +340,17 @@ class GyropadOverlayService : Service() {
                                     // though Android delivered the finger movement correctly.
                                     // Keep a small physical-noise gate, then remap the usable
                                     // velocity range above the typical game deadzone.
-                                    if (speed < 3.0f) return 0f
-                                    val raw = (speed / 1100f * sensitivity).coerceIn(0f, 1f)
+                                    if (speed < 1.5f) return 0f
+                                    // A gentler velocity-to-stick mapping preserves fine
+                                    // corrections. The old 1100 divisor and 0.60 cap made
+                                    // ordinary finger motion hit high stick values too early.
+                                    val raw = (speed / 1900f * sensitivity).coerceIn(0f, 1f)
                                     val curved = raw.pow(curve.coerceIn(.90f, 1.20f))
-                                    // Optional game-side deadzone compensation. OFF keeps the
-                                    // output proportional to sensitivity, avoiding the forced
-                                    // minimum that caused overshooting at low sensitivity.
                                     val deadzoneCompensation = prefs.getBoolean("aim_right_stick_deadzone_compensation", false)
                                     val output = if (deadzoneCompensation) {
-                                        (.18f + curved * .42f).coerceIn(0f, .60f)
+                                        (.14f + curved * .28f).coerceIn(0f, .42f)
                                     } else {
-                                        curved.coerceIn(0f, .60f)
+                                        (curved * .42f).coerceIn(0f, .42f)
                                     }
                                     return kotlin.math.sign(velocityDpPerSecond) * output
                                 }
