@@ -11,6 +11,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.SeekBar
 import android.widget.ScrollView
 import android.widget.TextView
@@ -69,7 +70,6 @@ class LayoutEditorActivity : Activity() {
     )
     private var selectedKey = "AIM"
     private lateinit var advancedAimPanel: LinearLayout
-    private lateinit var aimSettingsToggle: TextView
     private var suppressSlider = false
     private var previewWidth = 1
     private var previewHeight = 1
@@ -157,10 +157,20 @@ class LayoutEditorActivity : Activity() {
             setTextColor(0xfff0f6fc.toInt())
         }
         header.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
-        header.addView(action("SELECT", false) { select("SELECT") },
-            LinearLayout.LayoutParams(dp(58), dp(32)).apply { rightMargin = dp(4) })
-        header.addView(action("START", false) { select("START") },
-            LinearLayout.LayoutParams(dp(58), dp(32)).apply { rightMargin = dp(4) })
+        val controlPicker = action("SELECT CONTROL  ▾", false) { }
+        controlPicker.setOnClickListener { anchor ->
+            val menu = PopupMenu(this, anchor)
+            labels.forEach { (key, label) ->
+                menu.menu.add(0, key.hashCode(), 0, label).setOnMenuItemClickListener {
+                    select(key, revealAimSettings = key == "AIM")
+                    true
+                }
+            }
+            menu.show()
+        }
+        header.addView(controlPicker, LinearLayout.LayoutParams(dp(118), dp(32)).apply {
+            rightMargin = dp(4)
+        })
         header.addView(TextView(this).apply {
             text = "×"; textSize = 28f; gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
@@ -187,8 +197,7 @@ class LayoutEditorActivity : Activity() {
             setPadding(dp(9), dp(4), dp(9), dp(3))
             background = card(0xff141e2a.toInt())
         }
-        val geometrySection = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val styleSection = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val positionStyleSection = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val aimSection = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val tabRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -196,16 +205,16 @@ class LayoutEditorActivity : Activity() {
             setPadding(0, dp(3), 0, dp(4))
         }
         fun selectEditorTab(tab: Int) {
-            geometrySection.visibility = if (tab == 0) View.VISIBLE else View.GONE
-            styleSection.visibility = if (tab == 1) View.VISIBLE else View.GONE
-            aimSection.visibility = if (tab == 2) View.VISIBLE else View.GONE
+            positionStyleSection.visibility = if (tab == 0) View.VISIBLE else View.GONE
+            aimSection.visibility = if (tab == 1) View.VISIBLE else View.GONE
+            advancedAimPanel.visibility = if (tab == 1) View.VISIBLE else View.GONE
             for (i in 0 until tabRow.childCount) {
                 val item = tabRow.getChildAt(i) as? TextView ?: continue
                 item.alpha = if (i == tab) 1f else .58f
                 item.background = card(if (i == tab) 0xff31516a.toInt() else 0xff202d3b.toInt())
             }
         }
-        listOf("POSITION", "SIZE & STYLE", "AIM").forEachIndexed { index, title ->
+        listOf("POSITION & STYLE", "AIM").forEachIndexed { index, title ->
             val tab = TextView(this).apply {
                 text = title
                 gravity = Gravity.CENTER
@@ -225,7 +234,7 @@ class LayoutEditorActivity : Activity() {
             textSize = 12f; typeface = Typeface.DEFAULT_BOLD
             setTextColor(0xff9be2ff.toInt())
         }
-        geometrySection.addView(selectedLabel)
+        positionStyleSection.addView(selectedLabel)
         fun geometryBar(parent: LinearLayout, title: String): SeekBar {
             val valueLabel = TextView(this).apply {
                 text = "$title  ·  50"; textSize = 8f
@@ -235,27 +244,27 @@ class LayoutEditorActivity : Activity() {
             parent.addView(valueLabel)
             return SeekBar(this).apply { max = 100; progress = 50 }.also { parent.addView(it) }
         }
-        widthBar = geometryBar(geometrySection, "WIDTH")
-        heightBar = geometryBar(geometrySection, "HEIGHT")
+        widthBar = geometryBar(positionStyleSection, "WIDTH")
+        heightBar = geometryBar(positionStyleSection, "HEIGHT")
         aimPositionGroup = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         aimXBar = geometryBar(aimPositionGroup, "AIM ZONE X POSITION")
         aimYBar = geometryBar(aimPositionGroup, "AIM ZONE Y POSITION")
-        geometrySection.addView(aimPositionGroup)
-        roundnessBar = geometryBar(styleSection, "BUTTON ROUNDNESS")
+        positionStyleSection.addView(aimPositionGroup)
+        roundnessBar = geometryBar(positionStyleSection, "BUTTON ROUNDNESS")
         val roundnessValueLabel = TextView(this).apply {
             text = "BUTTON ROUNDNESS  ·  50%"; textSize = 9f
             setTextColor(0xff8d9cad.toInt()); setPadding(0, dp(4), 0, 0)
         }
         sliderValueLabels["BUTTON ROUNDNESS"] = roundnessValueLabel
-        styleSection.addView(roundnessValueLabel)
+        positionStyleSection.addView(roundnessValueLabel)
         val opacityValueLabel = TextView(this).apply {
             text = "OPACITY  ·  30%"; textSize = 9f
             setTextColor(0xff8d9cad.toInt()); setPadding(0, dp(4), 0, 0)
         }
         sliderValueLabels["OPACITY"] = opacityValueLabel
-        styleSection.addView(opacityValueLabel)
+        positionStyleSection.addView(opacityValueLabel)
         opacityBar = SeekBar(this).apply { max = 100; progress = 30 }
-        styleSection.addView(opacityBar)
+        positionStyleSection.addView(opacityBar)
 
         advancedAimPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -305,21 +314,13 @@ class LayoutEditorActivity : Activity() {
             refreshInvertY()
         }
         advancedPanel.addView(invertYButton, LinearLayout.LayoutParams(-1, dp(34)).apply { topMargin = dp(4) })
-        aimSettingsToggle = action("AIM SETTINGS  ▾", false) { }
-        aimSettingsToggle.setOnClickListener {
-            val opening = advancedAimPanel.visibility != View.VISIBLE
-            advancedAimPanel.visibility = if (opening) View.VISIBLE else View.GONE
-            aimSettingsToggle.text = if (opening) "AIM SETTINGS  ▴" else "AIM SETTINGS  ▾"
-        }
-        aimSection.addView(aimSettingsToggle, LinearLayout.LayoutParams(-1, dp(32)).apply {
-            topMargin = dp(2)
-        })
-        settings.addView(geometrySection)
-        settings.addView(styleSection)
+        settings.addView(positionStyleSection)
         settings.addView(aimSection)
+        aimSection.addView(advancedAimPanel, LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = dp(2); bottomMargin = dp(2)
+        })
         selectEditorTab(0)
         panelContent.addView(settings)
-        aimSection.addView(advancedAimPanel, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(2) })
 
 
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -370,15 +371,29 @@ class LayoutEditorActivity : Activity() {
         })
         preview.setBackgroundColor(Color.TRANSPARENT)
         setContentView(root)
+        val minimizedButton = TextView(this).apply {
+            text = "⚙"
+            textSize = 27f
+            gravity = Gravity.CENTER
+            setTextColor(0xffeaf6ff.toInt())
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0xff20384b.toInt())
+                setStroke(dp(2), 0xff8bd5ff.toInt())
+            }
+            elevation = dp(22).toFloat()
+            visibility = View.GONE
+            contentDescription = "Open Edit Controls"
+        }
+        root.addView(minimizedButton, FrameLayout.LayoutParams(dp(58), dp(58),
+            Gravity.END or Gravity.CENTER_VERTICAL).apply { rightMargin = dp(18) })
         var panelExpanded = true
         fun setPanelExpanded(expanded: Boolean) {
             panelExpanded = expanded
-            grip.text = if (expanded) "━━━━   EDIT CONTROLS   ▾   ━━━━" else "━━━━   EDIT CONTROLS   ▴   ━━━━"
-            editorPanel.post {
-                val hidden = (editorPanel.height - dp(54)).coerceAtLeast(0).toFloat()
-                editorPanel.animate().translationY(if (expanded) 0f else hidden).setDuration(180).start()
-            }
+            editorPanel.visibility = if (expanded) View.VISIBLE else View.GONE
+            minimizedButton.visibility = if (expanded) View.GONE else View.VISIBLE
         }
+        minimizedButton.setOnClickListener { setPanelExpanded(true) }
         var dragStartX = 0f
         var dragStartY = 0f
         var panelStartX = 0f
@@ -408,12 +423,7 @@ class LayoutEditorActivity : Activity() {
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (!handleMoved) {
-                        setPanelExpanded(!panelExpanded)
-                    } else {
-                        val hidden = (editorPanel.height - dp(54)).coerceAtLeast(0).toFloat()
-                        setPanelExpanded(editorPanel.translationY < hidden / 2f)
-                    }
+                    if (!handleMoved) setPanelExpanded(false)
                     true
                 }
                 MotionEvent.ACTION_CANCEL -> true
@@ -617,7 +627,6 @@ class LayoutEditorActivity : Activity() {
         selectedKey = key
         if (key == "AIM" && revealAimSettings) {
             advancedAimPanel.visibility = View.VISIBLE
-            aimSettingsToggle.text = "AIM SETTINGS  ▴"
         }
         controlViews.forEach { (id, view) ->
             if (id == "LEFT_STICK") {
