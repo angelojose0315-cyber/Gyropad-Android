@@ -34,6 +34,9 @@ class LayoutEditorActivity : Activity() {
     private lateinit var heightBar: SeekBar
     private lateinit var roundnessBar: SeekBar
     private lateinit var opacityBar: SeekBar
+    private lateinit var aimPositionGroup: LinearLayout
+    private lateinit var aimXBar: SeekBar
+    private lateinit var aimYBar: SeekBar
     private val sliderValueLabels = mutableMapOf<String, TextView>()
     private val controlViews = linkedMapOf<String, View>()
     private val labels = linkedMapOf(
@@ -230,6 +233,10 @@ class LayoutEditorActivity : Activity() {
         }
         widthBar = geometryBar(geometrySection, "WIDTH")
         heightBar = geometryBar(geometrySection, "HEIGHT")
+        aimPositionGroup = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        aimXBar = geometryBar(aimPositionGroup, "AIM ZONE X POSITION")
+        aimYBar = geometryBar(aimPositionGroup, "AIM ZONE Y POSITION")
+        geometrySection.addView(aimPositionGroup)
         roundnessBar = geometryBar(styleSection, "BUTTON ROUNDNESS")
         val roundnessValueLabel = TextView(this).apply {
             text = "BUTTON ROUNDNESS  ·  50%"; textSize = 9f
@@ -271,8 +278,39 @@ class LayoutEditorActivity : Activity() {
         }
         refreshAimModeLabel()
         advancedPanel.addView(aimModeButton, LinearLayout.LayoutParams(-1, dp(38)).apply { bottomMargin = dp(4) })
-        addAimSlider(advancedPanel, "HORIZONTAL SENSITIVITY", "aim_sensitivity_x", .10f, 4.00f, .86f)
-        addAimSlider(advancedPanel, "VERTICAL SENSITIVITY", "aim_sensitivity_y", .10f, 4.00f, .76f)
+        val presetLabel = TextView(this).apply {
+            text = "SENSITIVITY PRESET"
+            textSize = 9f; typeface = Typeface.DEFAULT_BOLD
+            setTextColor(0xff9be2ff.toInt()); setPadding(0, dp(8), 0, dp(3))
+        }
+        advancedPanel.addView(presetLabel)
+        val presetRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun refreshPresetButtons() {
+            val selected = prefs.getString("aim_sensitivity_preset", "custom") ?: "custom"
+            for (i in 0 until presetRow.childCount) {
+                val button = presetRow.getChildAt(i) as? TextView ?: continue
+                val id = button.tag as? String ?: continue
+                button.alpha = if (id == selected) 1f else .58f
+                button.background = card(if (id == selected) 0xff31516a.toInt() else 0xff202d3b.toInt())
+            }
+        }
+        listOf("low" to "LOW", "medium" to "MED", "high" to "HIGH", "custom" to "CUSTOM").forEach { (id, label) ->
+            val button = action(label, false) { }
+            button.tag = id
+            button.setOnClickListener {
+                prefs.edit().putString("aim_sensitivity_preset", id).apply()
+                refreshPresetButtons()
+            }
+            presetRow.addView(button, LinearLayout.LayoutParams(0, dp(32), 1f).apply {
+                if (id != "custom") rightMargin = dp(4)
+            })
+        }
+        advancedPanel.addView(presetRow)
+        refreshPresetButtons()
+        addAimSlider(advancedPanel, "HIP-FIRE HORIZONTAL SENSITIVITY", "aim_sensitivity_x", .10f, 4.00f, .86f)
+        addAimSlider(advancedPanel, "HIP-FIRE VERTICAL SENSITIVITY", "aim_sensitivity_y", .10f, 4.00f, .76f)
+        addAimSlider(advancedPanel, "ADS HORIZONTAL SENSITIVITY", "aim_ads_sensitivity_x", .10f, 4.00f, .48f)
+        addAimSlider(advancedPanel, "ADS VERTICAL SENSITIVITY", "aim_ads_sensitivity_y", .10f, 4.00f, .42f)
         addAimSlider(advancedPanel, "PRECISION / TRACKING CURVE", "aim_precision_curve", .65f, 1.50f, .98f)
         addAimSlider(advancedPanel, "MICRO-MOVEMENT FILTER", "aim_micro_threshold", .02f, .80f, .18f)
         addAimSlider(advancedPanel, "LEFT STICK DEAD ZONE", "left_stick_deadzone", 0f, .30f, .12f)
@@ -407,6 +445,21 @@ class LayoutEditorActivity : Activity() {
             sliderValueLabels["WIDTH"]?.text = "WIDTH  ·  $it%"
             applySelectedGeometry(width = it)
         })
+        fun updateAimPosition(x: Int? = null, y: Int? = null) {
+            if (selectedKey != "AIM") return
+            val view = controlViews["AIM"] ?: return
+            val lp = view.layoutParams as FrameLayout.LayoutParams
+            val centerX = x?.let { it / 100f } ?: ((lp.leftMargin + lp.width / 2f) / previewWidth)
+            val centerY = y?.let { it / 100f } ?: ((lp.topMargin + lp.height / 2f) / previewHeight)
+            x?.let { sliderValueLabels["AIM ZONE X POSITION"]?.text = "AIM ZONE X POSITION  ·  $it%" }
+            y?.let { sliderValueLabels["AIM ZONE Y POSITION"]?.text = "AIM ZONE Y POSITION  ·  $it%" }
+            lp.leftMargin = ((centerX * previewWidth) - lp.width / 2f).roundToInt().coerceIn(0, max(0, previewWidth - lp.width))
+            lp.topMargin = ((centerY * previewHeight) - lp.height / 2f).roundToInt().coerceIn(0, max(0, previewHeight - lp.height))
+            view.layoutParams = lp
+            saveLayout()
+        }
+        aimXBar.setOnSeekBarChangeListener(listener { updateAimPosition(x = it) })
+        aimYBar.setOnSeekBarChangeListener(listener { updateAimPosition(y = it) })
         heightBar.setOnSeekBarChangeListener(listener {
             sliderValueLabels["HEIGHT"]?.text = "HEIGHT  ·  $it%"
             applySelectedGeometry(height = it)
@@ -593,11 +646,16 @@ class LayoutEditorActivity : Activity() {
             }
         }
         selectedLabel.text = "SELECTED  ·  ${labels[key] ?: key}"
+        aimPositionGroup.visibility = if (key == "AIM") View.VISIBLE else View.GONE
         val p = placement(key)
         val d = defaults.getValue(key)
         suppressSlider = true
         widthBar.progress = (((p.w / d.w).coerceIn(.4f, 3.4f) - .4f) / 3f * 100).roundToInt()
         heightBar.progress = (((p.h / d.h).coerceIn(.4f, 3.4f) - .4f) / 3f * 100).roundToInt()
+        aimXBar.progress = ((p.x + p.w / 2f) * 100).roundToInt().coerceIn(0, 100)
+        aimYBar.progress = ((p.y + p.h / 2f) * 100).roundToInt().coerceIn(0, 100)
+        sliderValueLabels["AIM ZONE X POSITION"]?.text = "AIM ZONE X POSITION  ·  ${aimXBar.progress}%"
+        sliderValueLabels["AIM ZONE Y POSITION"]?.text = "AIM ZONE Y POSITION  ·  ${aimYBar.progress}%"
         roundnessBar.progress = prefs.getInt("${key}_roundness", 50).coerceIn(0, 100)
         opacityBar.progress = (prefs.getFloat("${key}_opacity", .30f) * 100).roundToInt().coerceIn(1, 100)
         sliderValueLabels["WIDTH"]?.text = "WIDTH  ·  ${widthBar.progress}%"
