@@ -277,36 +277,44 @@ class GyropadOverlayService : Service() {
                                 val flickThreshold = prefs.getFloat("aim_flick_threshold", .14f).coerceIn(.05f, .50f)
                                 val invertY = if (prefs.getBoolean("aim_invert_y", false)) -1f else 1f
 
-                                // Match the reference user.js velocity response: process every
-                                // historical MotionEvent sample with its own timestamp so
-                                // batched touch input does not become a single abrupt jump.
-                                fun applySample(sampleX: Float, sampleY: Float, sampleTime: Long) {
-                                    val elapsed = (sampleTime - aimLastTime).toFloat().coerceIn(4f, 50f)
-                                    val frameScale = 16.67f / elapsed
-                                    val dx = (sampleX - aimLastX) / density
-                                    val dy = (sampleY - aimLastY) / density
+                                // Match the browser reference exactly at event level:
+                                // accumulate every historical sample into one relative
+                                // movement, then shape and publish that complete delta once.
+                                // Publishing each historical sample separately overwrites the
+                                // right-stick state repeatedly; only the final tiny sample can
+                                // survive, which feels like stutter or missed finger movement.
+                                var totalDx = 0f
+                                var totalDy = 0f
+                                var sampleEndTime = aimLastTime
+                                for (h in 0 until e.historySize) {
+                                    val sampleX = e.getHistoricalX(i, h) + lp.x
+                                    val sampleY = e.getHistoricalY(i, h) + lp.y
+                                    totalDx += sampleX - aimLastX
+                                    totalDy += sampleY - aimLastY
                                     aimLastX = sampleX
                                     aimLastY = sampleY
-                                    aimLastTime = sampleTime
-                                    fun shapeAxis(delta: Float, sensitivity: Float): Float {
-                                        val raw = delta * frameScale * sensitivity / 50f
-                                        val magnitude = kotlin.math.abs(raw)
-                                        if (magnitude < .0018f) return 0f
-                                        val precise = magnitude.coerceIn(0f, 1f).pow(curve)
-                                        val flickAmount = ((magnitude - flickThreshold) / .46f).coerceIn(0f, 1f)
-                                        val boost = 1f + (acceleration - 1f) * flickAmount
-                                        return kotlin.math.sign(raw) * (precise * boost).coerceIn(0f, 1f)
-                                    }
-                                    GamepadBridge.setRight(shapeAxis(dx, sx), shapeAxis(dy * invertY, sy))
+                                    sampleEndTime = e.getHistoricalEventTime(h)
                                 }
-                                for (h in 0 until e.historySize) {
-                                    applySample(
-                                        e.getHistoricalX(i, h) + lp.x,
-                                        e.getHistoricalY(i, h) + lp.y,
-                                        e.getHistoricalEventTime(h)
-                                    )
+                                totalDx += x - aimLastX
+                                totalDy += y - aimLastY
+                                val elapsed = (e.eventTime - aimLastTime).toFloat().coerceIn(4f, 50f)
+                                aimLastX = x
+                                aimLastY = y
+                                aimLastTime = e.eventTime
+                                val frameScale = 16.67f / elapsed
+                                fun shapeAxis(delta: Float, sensitivity: Float): Float {
+                                    val raw = (delta / density) * frameScale * sensitivity / 50f
+                                    val magnitude = kotlin.math.abs(raw)
+                                    if (magnitude < .0018f) return 0f
+                                    val precise = magnitude.coerceIn(0f, 1f).pow(curve)
+                                    val flickAmount = ((magnitude - flickThreshold) / .46f).coerceIn(0f, 1f)
+                                    val boost = 1f + (acceleration - 1f) * flickAmount
+                                    return kotlin.math.sign(raw) * (precise * boost).coerceIn(0f, 1f)
                                 }
-                                applySample(x, y, e.eventTime)
+                                GamepadBridge.setRight(
+                                    shapeAxis(totalDx, sx),
+                                    shapeAxis(totalDy * invertY, sy)
+                                )
                                 inputHandler.removeCallbacks(aimRecenter)
                                 inputHandler.postDelayed(
                                     aimRecenter,
