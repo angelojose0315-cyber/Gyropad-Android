@@ -250,7 +250,6 @@ class GyropadOverlayService : Service() {
                         aimDownY = aimLp.y + view.height / 2f
                         inputHandler.removeCallbacks(aimRecenter)
                         GamepadBridge.setRight(0f, 0f)
-                        view.alpha = .22f
                     }
                     MotionEvent.ACTION_MOVE -> {
                         val i = (0 until e.pointerCount).firstOrNull { e.getPointerId(it) == aimPointer }
@@ -333,7 +332,6 @@ class GyropadOverlayService : Service() {
                             aimKnob?.translationY = 0f
                             aimPointer = -1
                         }
-                        view.alpha = prefs.getFloat("AIM_opacity", .30f)
                     }
                 }
                 return true
@@ -345,7 +343,6 @@ class GyropadOverlayService : Service() {
                         val loc = IntArray(2); view.getLocationOnScreen(loc)
                         stickCenterX = loc[0] + view.width / 2f
                         stickCenterY = loc[1] + view.height / 2f
-                        view.alpha = .24f
                         moveStickKnob(e.x, e.y, view)
                     }
                     MotionEvent.ACTION_MOVE -> {
@@ -359,7 +356,6 @@ class GyropadOverlayService : Service() {
                             stickKnob?.translationX = 0f; stickKnob?.translationY = 0f
                             GamepadBridge.setLeft(0f, 0f)
                         }
-                        view.alpha = prefs.getFloat("LEFT_STICK_opacity", .30f)
                     }
                 }
                 return true
@@ -373,21 +369,18 @@ class GyropadOverlayService : Service() {
                         val wasUp = pointers.isEmpty()
                         pointers.add(id)
                         if (wasUp) GamepadBridge.setButton(bit, true)
-                        view.alpha = .65f
                         return true
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
                         pointers.remove(e.getPointerId(e.actionIndex))
                         if (pointers.isEmpty()) {
                             GamepadBridge.setButton(bit, false)
-                            view.alpha = prefs.getFloat("${key}_opacity", .30f)
                         }
                         return true
                     }
                     MotionEvent.ACTION_CANCEL -> {
                         pointers.clear()
                         GamepadBridge.setButton(bit, false)
-                        view.alpha = prefs.getFloat("${key}_opacity", .30f)
                         return true
                     }
                 }
