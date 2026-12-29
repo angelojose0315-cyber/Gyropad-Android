@@ -278,43 +278,89 @@ class LayoutEditorActivity : Activity() {
         }
         refreshAimModeLabel()
         advancedPanel.addView(aimModeButton, LinearLayout.LayoutParams(-1, dp(38)).apply { bottomMargin = dp(4) })
-        val presetLabel = TextView(this).apply {
-            text = "SENSITIVITY PRESET"
-            textSize = 9f; typeface = Typeface.DEFAULT_BOLD
-            setTextColor(0xff9be2ff.toInt()); setPadding(0, dp(8), 0, dp(3))
-        }
-        advancedPanel.addView(presetLabel)
-        val presetRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        fun refreshPresetButtons() {
-            val selected = prefs.getString("aim_sensitivity_preset", "custom") ?: "custom"
-            for (i in 0 until presetRow.childCount) {
-                val button = presetRow.getChildAt(i) as? TextView ?: continue
-                val id = button.tag as? String ?: continue
-                button.alpha = if (id == selected) 1f else .58f
-                button.background = card(if (id == selected) 0xff31516a.toInt() else 0xff202d3b.toInt())
-            }
-        }
-        listOf("low" to "LOW", "medium" to "MED", "high" to "HIGH", "custom" to "CUSTOM").forEach { (id, label) ->
-            val button = action(label, false) { }
-            button.tag = id
-            button.setOnClickListener {
-                prefs.edit().putString("aim_sensitivity_preset", id).apply()
-                refreshPresetButtons()
-            }
-            presetRow.addView(button, LinearLayout.LayoutParams(0, dp(32), 1f).apply {
-                if (id != "custom") rightMargin = dp(4)
-            })
-        }
-        advancedPanel.addView(presetRow)
-        refreshPresetButtons()
         addAimSlider(advancedPanel, "HIP-FIRE HORIZONTAL SENSITIVITY", "aim_sensitivity_x", .10f, 4.00f, .86f)
         addAimSlider(advancedPanel, "HIP-FIRE VERTICAL SENSITIVITY", "aim_sensitivity_y", .10f, 4.00f, .76f)
         addAimSlider(advancedPanel, "ADS HORIZONTAL SENSITIVITY", "aim_ads_sensitivity_x", .10f, 4.00f, .48f)
         addAimSlider(advancedPanel, "ADS VERTICAL SENSITIVITY", "aim_ads_sensitivity_y", .10f, 4.00f, .42f)
         advancedPanel.addView(TextView(this).apply {
-            text = "ADS sensitivity is used while holding LT (aim down sights). Presets scale both hip-fire and ADS sensitivity."
+            text = "ADS sensitivity is used while holding LT (aim down sights)."
             textSize = 8f; setTextColor(0xff8d9cad.toInt()); setPadding(0, dp(2), 0, dp(6))
         })
+
+        // Local calibration pad: previews the same linear, no-acceleration
+        // response curve used by the live overlay without sending gamepad input.
+        val calibrationToggle = action("AIM CALIBRATION MODE  ▾", false) { }
+        val calibrationPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setPadding(dp(8), dp(7), dp(8), dp(7))
+            background = card(0xff0d1722.toInt(), 0x557edbff)
+        }
+        val calibrationReadout = TextView(this).apply {
+            text = "Swipe below to test your aim response. X: 0%   Y: 0%"
+            textSize = 9f; setTextColor(0xffd7e8f5.toInt())
+            setPadding(0, 0, 0, dp(5))
+        }
+        calibrationPanel.addView(calibrationReadout)
+        val calibrationAds = action("TEST MODE: HIP-FIRE", false) { }
+        var calibrationAdsEnabled = false
+        calibrationAds.setOnClickListener {
+            calibrationAdsEnabled = !calibrationAdsEnabled
+            calibrationAds.text = if (calibrationAdsEnabled) "TEST MODE: ADS" else "TEST MODE: HIP-FIRE"
+        }
+        calibrationPanel.addView(calibrationAds, LinearLayout.LayoutParams(-1, dp(30)).apply {
+            bottomMargin = dp(5)
+        })
+        var calibrationDownX = 0f
+        var calibrationDownY = 0f
+        val calibrationPad = TextView(this).apply {
+            text = "SWIPE TO CALIBRATE"
+            gravity = Gravity.CENTER
+            textSize = 11f; typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            background = card(0xff1c3448.toInt(), 0xff7edbff.toInt())
+            minHeight = dp(112)
+            setOnTouchListener { v, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        calibrationDownX = event.x
+                        calibrationDownY = event.y
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
+                        val dx = (event.x - calibrationDownX) / resources.displayMetrics.density
+                        val dy = (event.y - calibrationDownY) / resources.displayMetrics.density
+                        val sx = prefs.getFloat(if (calibrationAdsEnabled) "aim_ads_sensitivity_x" else "aim_sensitivity_x",
+                            if (calibrationAdsEnabled) .48f else .86f)
+                        val sy = prefs.getFloat(if (calibrationAdsEnabled) "aim_ads_sensitivity_y" else "aim_sensitivity_y",
+                            if (calibrationAdsEnabled) .42f else .76f)
+                        val curve = prefs.getFloat("aim_precision_curve", .98f).coerceIn(.80f, 1.60f)
+                        fun response(delta: Float, sensitivity: Float): Int {
+                            val raw = kotlin.math.abs(delta * sensitivity / 9.5f)
+                            return (kotlin.math.sign(delta) * raw.coerceIn(0f, 1f).pow(curve) * 100f).roundToInt()
+                        }
+                        calibrationReadout.text = "X: ${response(dx, sx)}%    Y: ${response(dy, sy)}%   ·   ${if (calibrationAdsEnabled) "ADS" else "HIP-FIRE"}"
+                        true
+                    }
+                    MotionEvent.ACTION_CANCEL -> true
+                    else -> true
+                }
+            }
+        }
+        calibrationPanel.addView(calibrationPad, LinearLayout.LayoutParams(-1, dp(112)))
+        calibrationPanel.addView(TextView(this).apply {
+            text = "Adjust the hip-fire or ADS sliders above, then swipe again to compare the response. This test is a preview and does not move the in-game camera."
+            textSize = 8f; setTextColor(0xff8d9cad.toInt()); setPadding(0, dp(5), 0, 0)
+        })
+        calibrationToggle.setOnClickListener {
+            val opening = calibrationPanel.visibility != View.VISIBLE
+            calibrationPanel.visibility = if (opening) View.VISIBLE else View.GONE
+            calibrationToggle.text = if (opening) "AIM CALIBRATION MODE  ▴" else "AIM CALIBRATION MODE  ▾"
+        }
+        advancedPanel.addView(calibrationToggle, LinearLayout.LayoutParams(-1, dp(34)).apply {
+            topMargin = dp(5); bottomMargin = dp(4)
+        })
+        advancedPanel.addView(calibrationPanel)
         addAimSlider(advancedPanel, "PRECISION / TRACKING CURVE", "aim_precision_curve", .65f, 1.50f, .98f)
         addAimSlider(advancedPanel, "MICRO-MOVEMENT FILTER", "aim_micro_threshold", .02f, .80f, .18f)
         addAimSlider(advancedPanel, "LEFT STICK DEAD ZONE", "left_stick_deadzone", 0f, .30f, .12f)
