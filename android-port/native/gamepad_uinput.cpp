@@ -35,7 +35,8 @@ Java_com_gyropad_android_GamepadUserService_nativeCreate(JNIEnv*, jobject) {
     std::strncpy(dev.name, "Microsoft X-Box 360 pad", UINPUT_MAX_NAME_SIZE - 1);
     dev.id.bustype = BUS_USB; dev.id.vendor = 0x045e; dev.id.product = 0x028e; dev.id.version = 1;
     for (int a : {ABS_X, ABS_Y, ABS_RX, ABS_RY}) {
-        dev.absmin[a] = -32768; dev.absmax[a] = 32767; dev.absfuzz[a] = 16; dev.absflat[a] = 128;
+        // Preserve low-amplitude touch aim. Non-zero fuzz/flat filters small analog movements.
+        dev.absmin[a] = -32768; dev.absmax[a] = 32767; dev.absfuzz[a] = 0; dev.absflat[a] = 0;
     }
     for (int a : {ABS_Z, ABS_RZ}) { dev.absmin[a] = 0; dev.absmax[a] = 255; }
     for (int a : {ABS_HAT0X, ABS_HAT0Y}) { dev.absmin[a] = -1; dev.absmax[a] = 1; }
