@@ -678,6 +678,7 @@ class LayoutEditorActivity : Activity() {
         params.leftMargin = params.leftMargin.coerceIn(0, max(0, previewWidth - params.width))
         params.topMargin = params.topMargin.coerceIn(0, max(0, previewHeight - params.height))
         view.layoutParams = params
+        saveLayout()
     }
 
     private fun applySelectedRoundness(progress: Int) {
