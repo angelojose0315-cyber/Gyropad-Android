@@ -60,14 +60,19 @@ class GyropadOverlayService : Service() {
     private val aimFrame = object : Runnable {
         override fun run() {
             if (aimPointer < 0) return
-            if (android.os.SystemClock.uptimeMillis() - aimLastMotionAt > 34L) {
+            // Keep the latest finger-velocity command between Android touch samples.
+            // Only neutralize after a genuine pause; this avoids 34ms gaps being
+            // interpreted as repeated stick release/re-engage pulses.
+            if (android.os.SystemClock.uptimeMillis() - aimLastMotionAt > 80L) {
                 aimTargetX = 0f
                 aimTargetY = 0f
             }
-            aimOutputX += (aimTargetX - aimOutputX) * .62f
-            aimOutputY += (aimTargetY - aimOutputY) * .62f
-            if (kotlin.math.abs(aimOutputX) < .008f) aimOutputX = 0f
-            if (kotlin.math.abs(aimOutputY) < .008f) aimOutputY = 0f
+            // Low-latency filtering: enough to suppress sensor jitter without
+            // turning continuous tracking into a slow fade.
+            aimOutputX += (aimTargetX - aimOutputX) * .78f
+            aimOutputY += (aimTargetY - aimOutputY) * .78f
+            if (kotlin.math.abs(aimOutputX) < .0035f) aimOutputX = 0f
+            if (kotlin.math.abs(aimOutputY) < .0035f) aimOutputY = 0f
             GamepadBridge.setRight(aimOutputX, aimOutputY)
             if (aimOutputX != 0f || aimOutputY != 0f || aimTargetX != 0f || aimTargetY != 0f) {
                 inputHandler.postDelayed(this, 16L)
@@ -317,15 +322,19 @@ class GyropadOverlayService : Service() {
                                 }
                                 totalDx += x - aimLastX
                                 totalDy += y - aimLastY
-                                val elapsed = (e.eventTime - aimLastTime).toFloat().coerceIn(4f, 50f)
+                                val elapsed = (e.eventTime - aimLastTime).toFloat().coerceIn(1f, 100f)
                                 aimLastX = x
                                 aimLastY = y
                                 aimLastTime = e.eventTime
-                                val frameScale = 16.67f / elapsed
-                                fun shapeAxis(delta: Float, sensitivity: Float): Float {
-                                    val raw = (delta / density) * frameScale * sensitivity / 50f
+
+                                // Convert finger travel into a velocity command (dp/second),
+                                // not a one-shot displacement pulse. The Xbox right stick is
+                                // held at this command while fresh movement samples arrive.
+                                fun shapeAxis(deltaPixels: Float, sensitivity: Float): Float {
+                                    val velocityDpPerSecond = (deltaPixels / density) * (1000f / elapsed)
+                                    val raw = velocityDpPerSecond / 650f * sensitivity
                                     val magnitude = kotlin.math.abs(raw)
-                                    if (magnitude < .0018f) return 0f
+                                    if (magnitude < .006f) return 0f
                                     val precise = magnitude.coerceIn(0f, 1f).pow(curve)
                                     val flickAmount = ((magnitude - flickThreshold) / .46f).coerceIn(0f, 1f)
                                     val boost = 1f + (acceleration - 1f) * flickAmount
