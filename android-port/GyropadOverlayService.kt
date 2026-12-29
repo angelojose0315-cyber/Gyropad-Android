@@ -298,8 +298,22 @@ class GyropadOverlayService : Service() {
                                     val moveY = pendingAimDy
                                     pendingAimDx = 0f
                                     pendingAimDy = 0f
-                                    val sx = prefs.getFloat("aim_sensitivity_x", .86f)
-                                    val sy = prefs.getFloat("aim_sensitivity_y", .76f)
+                                    val adsActive = activeButtonPointers["LT"]?.isNotEmpty() == true
+                                    val preset = prefs.getString("aim_sensitivity_preset", "custom") ?: "custom"
+                                    val presetScale = when (preset) {
+                                        "low" -> .70f
+                                        "medium" -> 1.00f
+                                        "high" -> 1.40f
+                                        else -> 1.00f
+                                    }
+                                    val sx = prefs.getFloat(
+                                        if (adsActive) "aim_ads_sensitivity_x" else "aim_sensitivity_x",
+                                        if (adsActive) .48f else .86f
+                                    ) * presetScale
+                                    val sy = prefs.getFloat(
+                                        if (adsActive) "aim_ads_sensitivity_y" else "aim_sensitivity_y",
+                                        if (adsActive) .42f else .76f
+                                    ) * presetScale
                                     val curve = prefs.getFloat("aim_precision_curve", .98f)
                                     // Map physical finger travel directly to stick output.
                                     // This removes frame-time dependency and makes tracking consistent.
