@@ -650,7 +650,8 @@ class LayoutEditorActivity : Activity() {
         sliderValueLabels["AIM ZONE Y POSITION"]?.text = "AIM ZONE Y POSITION  ·  ${aimYBar.progress}%"
         roundnessBar.progress = prefs.getInt("${key}_roundness", 50).coerceIn(0, 100)
         opacityBar.progress = (prefs.getFloat("${key}_opacity", .30f) * 100).roundToInt().coerceIn(1, 100)
-        sliderValueLabels["WIDTH"]?.text = "WIDTH  ·  ${widthBar.progress}%"
+        sliderValueLabels["WIDTH"]?.text = if (key == "LEFT_STICK")
+            "JOYSTICK SIZE  ·  ${widthBar.progress}%" else "WIDTH  ·  ${widthBar.progress}%"
         sliderValueLabels["HEIGHT"]?.text = "HEIGHT  ·  ${heightBar.progress}%"
         sliderValueLabels["BUTTON ROUNDNESS"]?.text = "BUTTON ROUNDNESS  ·  ${roundnessBar.progress}%"
         sliderValueLabels["OPACITY"]?.text = "OPACITY  ·  ${opacityBar.progress}%"
