@@ -289,6 +289,22 @@ class LayoutEditorActivity : Activity() {
             textSize = 8f; setTextColor(0xff8d9cad.toInt()); setPadding(0, dp(2), 0, dp(6))
         })
 
+        val deadzoneCompensationButton = action("RIGHT STICK DEADZONE COMPENSATION: OFF", false) { }
+        fun refreshDeadzoneCompensationLabel() {
+            val enabled = prefs.getBoolean("aim_right_stick_deadzone_compensation", false)
+            deadzoneCompensationButton.text = if (enabled)
+                "RIGHT STICK DEADZONE COMPENSATION: ON"
+            else "RIGHT STICK DEADZONE COMPENSATION: OFF"
+        }
+        refreshDeadzoneCompensationLabel()
+        deadzoneCompensationButton.setOnClickListener {
+            val enabled = !prefs.getBoolean("aim_right_stick_deadzone_compensation", false)
+            prefs.edit().putBoolean("aim_right_stick_deadzone_compensation", enabled).apply()
+            refreshDeadzoneCompensationLabel()
+        }
+        advancedPanel.addView(deadzoneCompensationButton, LinearLayout.LayoutParams(-1, dp(36)).apply {
+            topMargin = dp(5); bottomMargin = dp(4)
+        })
         addAimSlider(advancedPanel, "PRECISION / TRACKING CURVE", "aim_precision_curve", .80f, 1.60f, .98f)
         addAimSlider(advancedPanel, "FLICK ACCELERATION", "aim_acceleration", 1.00f, 3.50f, 1.45f)
         addAimSlider(advancedPanel, "FLICK THRESHOLD", "aim_flick_threshold", .05f, .50f, .14f)
