@@ -362,7 +362,7 @@ class LayoutEditorActivity : Activity() {
         // Compact floating editor window; the full-screen preview remains behind it.
         val panelWidth = (screenWidth * .46f).roundToInt()
         val panelHeight = (screenHeight * .72f).roundToInt()
-        editorPanel.background = card(0xf0182635.toInt(), 0x997edbff)
+        editorPanel.background = card(0xf0182635.toInt(), 0x997edbff.toInt())
         editorPanel.elevation = dp(24).toFloat()
         root.addView(editorPanel, FrameLayout.LayoutParams(panelWidth, panelHeight,
             Gravity.END or Gravity.CENTER_VERTICAL).apply {
