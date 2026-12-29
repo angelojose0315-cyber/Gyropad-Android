@@ -49,15 +49,11 @@ class GyropadOverlayService : Service() {
     private var aimLastTime = 0L
     private var aimDownX = 0f
     private var aimDownY = 0f
-    private var pendingAimDx = 0f
-    private var pendingAimDy = 0f
     private val inputHandler = Handler(Looper.getMainLooper())
     // Match Gyropad Glass 2.4.0: neutralize after a short pause even if the
     // finger remains down, and always neutralize immediately on release.
     private val aimRecenter = Runnable {
         if (aimPointer >= 0) {
-            pendingAimDx = 0f
-            pendingAimDy = 0f
             GamepadBridge.setRight(0f, 0f)
         }
     }
@@ -243,8 +239,6 @@ class GyropadOverlayService : Service() {
                         aimLastX = e.getX(e.actionIndex) + (view.layoutParams as WindowManager.LayoutParams).x
                         aimLastY = e.getY(e.actionIndex) + (view.layoutParams as WindowManager.LayoutParams).y
                         aimLastTime = e.eventTime
-                        pendingAimDx = 0f
-                        pendingAimDy = 0f
                         val aimLp = view.layoutParams as WindowManager.LayoutParams
                         aimDownX = aimLp.x + view.width / 2f
                         aimDownY = aimLp.y + view.height / 2f
@@ -255,23 +249,9 @@ class GyropadOverlayService : Service() {
                         val i = (0 until e.pointerCount).firstOrNull { e.getPointerId(it) == aimPointer }
                         if (i != null) {
                             val lp = view.layoutParams as WindowManager.LayoutParams
-                            var dx = 0f
-                            var dy = 0f
-                            // Include Android's historical samples instead of collapsing
-                            // a batched move into one large jump.
-                            for (h in 0 until e.historySize) {
-                                val hx = e.getHistoricalX(i, h) + lp.x
-                                val hy = e.getHistoricalY(i, h) + lp.y
-                                dx += hx - aimLastX
-                                dy += hy - aimLastY
-                                aimLastX = hx; aimLastY = hy
-                            }
-                            val x = e.getX(i) + lp.x
-                            val y = e.getY(i) + lp.y
-                            dx += x - aimLastX
-                            dy += y - aimLastY
+                            val x = e.getX(i) + (view.layoutParams as WindowManager.LayoutParams).x
+                            val y = e.getY(i) + (view.layoutParams as WindowManager.LayoutParams).y
                             val density = resources.displayMetrics.density.coerceAtLeast(1f)
-                            val elapsedMs = (e.eventTime - aimLastTime).toFloat().coerceIn(4f, 50f)
                             val mode = prefs.getString("aim_mode", "touchpad") ?: "touchpad"
                             if (mode == "right_stick") {
                                 val radius = (min(view.width, view.height) * .42f).coerceAtLeast(dp(24).toFloat())
@@ -283,50 +263,62 @@ class GyropadOverlayService : Service() {
                                 aimKnob?.translationY = ny * scale * radius
                                 GamepadBridge.setRight(nx * scale, ny * scale)
                             } else {
-                                // Port of Gyropad Glass 2.4.0 touch algorithm:
-                                // accumulate tiny samples, shape movement into a right-stick
-                                // impulse, and clear it after 38ms without movement.
-                                pendingAimDx += dx / density
-                                pendingAimDy += dy / density
-                                val distance = kotlin.math.sqrt(
-                                    pendingAimDx * pendingAimDx + pendingAimDy * pendingAimDy
-                                )
-                                val microThreshold = prefs.getFloat("aim_micro_threshold", .18f).coerceIn(.02f, .80f)
-                                if (distance >= microThreshold) {
-                                    val moveX = pendingAimDx
-                                    val moveY = pendingAimDy
-                                    pendingAimDx = 0f
-                                    pendingAimDy = 0f
-                                    val adsActive = activeButtonPointers["LT"]?.isNotEmpty() == true
-                                    val sx = prefs.getFloat(
-                                        if (adsActive) "aim_ads_sensitivity_x" else "aim_sensitivity_x",
-                                        if (adsActive) .48f else .86f
-                                    ).coerceIn(.10f, 4.00f)
-                                    val sy = prefs.getFloat(
-                                        if (adsActive) "aim_ads_sensitivity_y" else "aim_sensitivity_y",
-                                        if (adsActive) .42f else .76f
-                                    ).coerceIn(.10f, 4.00f)
-                                    val curve = prefs.getFloat("aim_precision_curve", .98f)
-                                    // Map physical finger travel directly to stick output.
-                                    // This removes frame-time dependency and makes tracking consistent.
-                                    val invertY = if (prefs.getBoolean("aim_invert_y", false)) -1f else 1f
-                                    GamepadBridge.setRight(
-                                        aimAxis(moveX, sx, curve),
-                                        aimAxis(moveY * invertY, sy, curve)
+                                val adsActive = activeButtonPointers["LT"]?.isNotEmpty() == true
+                                val sx = prefs.getFloat(
+                                    if (adsActive) "aim_ads_sensitivity_x" else "aim_sensitivity_x",
+                                    if (adsActive) .48f else .86f
+                                ).coerceIn(.10f, 4.00f)
+                                val sy = prefs.getFloat(
+                                    if (adsActive) "aim_ads_sensitivity_y" else "aim_sensitivity_y",
+                                    if (adsActive) .42f else .76f
+                                ).coerceIn(.10f, 4.00f)
+                                val curve = prefs.getFloat("aim_precision_curve", .98f).coerceIn(.80f, 1.60f)
+                                val acceleration = prefs.getFloat("aim_acceleration", 1.45f).coerceIn(1f, 3.5f)
+                                val flickThreshold = prefs.getFloat("aim_flick_threshold", .14f).coerceIn(.05f, .50f)
+                                val invertY = if (prefs.getBoolean("aim_invert_y", false)) -1f else 1f
+
+                                // Match the reference user.js velocity response: process every
+                                // historical MotionEvent sample with its own timestamp so
+                                // batched touch input does not become a single abrupt jump.
+                                fun applySample(sampleX: Float, sampleY: Float, sampleTime: Long) {
+                                    val elapsed = (sampleTime - aimLastTime).toFloat().coerceIn(4f, 50f)
+                                    val frameScale = 16.67f / elapsed
+                                    val dx = (sampleX - aimLastX) / density
+                                    val dy = (sampleY - aimLastY) / density
+                                    aimLastX = sampleX
+                                    aimLastY = sampleY
+                                    aimLastTime = sampleTime
+                                    fun shapeAxis(delta: Float, sensitivity: Float): Float {
+                                        val raw = delta * frameScale * sensitivity / 50f
+                                        val magnitude = kotlin.math.abs(raw)
+                                        if (magnitude < .0018f) return 0f
+                                        val precise = magnitude.coerceIn(0f, 1f).pow(curve)
+                                        val flickAmount = ((magnitude - flickThreshold) / .46f).coerceIn(0f, 1f)
+                                        val boost = 1f + (acceleration - 1f) * flickAmount
+                                        return kotlin.math.sign(raw) * (precise * boost).coerceIn(0f, 1f)
+                                    }
+                                    GamepadBridge.setRight(shapeAxis(dx, sx), shapeAxis(dy * invertY, sy))
+                                }
+                                for (h in 0 until e.historySize) {
+                                    applySample(
+                                        e.getHistoricalX(i, h) + lp.x,
+                                        e.getHistoricalY(i, h) + lp.y,
+                                        e.getHistoricalEventTime(h)
                                     )
                                 }
+                                applySample(x, y, e.eventTime)
                                 inputHandler.removeCallbacks(aimRecenter)
-                                inputHandler.postDelayed(aimRecenter, prefs.getInt("aim_recenter_delay_ms", 72).coerceIn(20, 180).toLong())
+                                inputHandler.postDelayed(
+                                    aimRecenter,
+                                    prefs.getInt("aim_recenter_delay_ms", 55).coerceIn(20, 180).toLong()
+                                )
                             }
-                            aimLastX = x; aimLastY = y; aimLastTime = e.eventTime
                         }
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_UP -> {
                         if (e.actionMasked != MotionEvent.ACTION_POINTER_UP ||
                             e.getPointerId(e.actionIndex) == aimPointer) {
                             inputHandler.removeCallbacks(aimRecenter)
-                            pendingAimDx = 0f
-                            pendingAimDy = 0f
                             GamepadBridge.setRight(0f, 0f)
                             aimKnob?.translationX = 0f
                             aimKnob?.translationY = 0f
