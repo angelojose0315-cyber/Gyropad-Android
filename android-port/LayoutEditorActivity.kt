@@ -150,28 +150,21 @@ class LayoutEditorActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, 0, 0, dp(5))
         }
-        val heading = TextView(this).apply {
-            text = "LAYOUT STUDIO"
-            textSize = 13f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(0xfff0f6fc.toInt())
-        }
-        header.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
-        val controlPicker = action("SELECT CONTROL  ▾", false) { }
+        val controlPicker = action("BUTTON  ▾", false) { }
+        header.addView(controlPicker, LinearLayout.LayoutParams(0, dp(32), 1f).apply {
+            rightMargin = dp(4)
+        })
         controlPicker.setOnClickListener { anchor ->
             val menu = PopupMenu(this, anchor)
             labels.forEach { (key, label) ->
                 menu.menu.add(0, key.hashCode(), 0, label).setOnMenuItemClickListener {
                     select(key, revealAimSettings = key == "AIM")
-                    controlPicker.text = "CONTROL: $label  ▾"
+                    controlPicker.text = "$label  ▾"
                     true
                 }
             }
             menu.show()
         }
-        header.addView(controlPicker, LinearLayout.LayoutParams(dp(118), dp(32)).apply {
-            rightMargin = dp(4)
-        })
         header.addView(TextView(this).apply {
             text = "×"; textSize = 28f; gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
@@ -231,11 +224,6 @@ class LayoutEditorActivity : Activity() {
             })
         }
         settings.addView(tabRow)
-        selectedLabel = TextView(this).apply {
-            textSize = 12f; typeface = Typeface.DEFAULT_BOLD
-            setTextColor(0xff9be2ff.toInt())
-        }
-        positionStyleSection.addView(selectedLabel)
         fun geometryBar(parent: LinearLayout, title: String): SeekBar {
             val valueLabel = TextView(this).apply {
                 text = "$title  ·  50"; textSize = 8f
@@ -351,12 +339,13 @@ class LayoutEditorActivity : Activity() {
         panelContent.addView(editTools, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
         panelContent.addView(actions)
         val grip = TextView(this).apply {
-            text = "━━━━   EDIT CONTROLS   ━━━━"
+            text = "━━━━━━━━"
             gravity = Gravity.CENTER
-            textSize = 11f
+            textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(0xffb9d9ee.toInt())
             setPadding(0, dp(4), 0, dp(8))
+            contentDescription = "Drag to move editor"
         }
         editorPanel.addView(grip, 0, LinearLayout.LayoutParams(-1, dp(34)))
         val screenWidth = resources.displayMetrics.widthPixels
@@ -394,7 +383,43 @@ class LayoutEditorActivity : Activity() {
             editorPanel.visibility = if (expanded) View.VISIBLE else View.GONE
             minimizedButton.visibility = if (expanded) View.GONE else View.VISIBLE
         }
-        minimizedButton.setOnClickListener { setPanelExpanded(true) }
+        var settingsDownX = 0f
+        var settingsDownY = 0f
+        var settingsStartTx = 0f
+        var settingsStartTy = 0f
+        var settingsMoved = false
+        minimizedButton.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    settingsDownX = event.rawX
+                    settingsDownY = event.rawY
+                    settingsStartTx = view.translationX
+                    settingsStartTy = view.translationY
+                    settingsMoved = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - settingsDownX
+                    val dy = event.rawY - settingsDownY
+                    if (kotlin.math.abs(dx) > dp(5) || kotlin.math.abs(dy) > dp(5)) settingsMoved = true
+                    if (settingsMoved) {
+                        val minX = -view.left.toFloat()
+                        val maxX = (root.width - view.right).toFloat()
+                        val minY = -view.top.toFloat()
+                        val maxY = (root.height - view.bottom).toFloat()
+                        view.translationX = (settingsStartTx + dx).coerceIn(minX, maxX)
+                        view.translationY = (settingsStartTy + dy).coerceIn(minY, maxY)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!settingsMoved) setPanelExpanded(true)
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> true
+                else -> true
+            }
+        }
         var dragStartX = 0f
         var dragStartY = 0f
         var panelStartX = 0f
@@ -640,7 +665,7 @@ class LayoutEditorActivity : Activity() {
                 }
             }
         }
-        selectedLabel.text = "SELECTED  ·  ${labels[key] ?: key}"
+        // Selected control is shown in the compact dropdown.
         aimPositionGroup.visibility = if (key == "AIM") View.VISIBLE else View.GONE
         val p = placement(key)
         val d = defaults.getValue(key)
