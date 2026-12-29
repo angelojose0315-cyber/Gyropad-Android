@@ -311,6 +311,10 @@ class LayoutEditorActivity : Activity() {
         addAimSlider(advancedPanel, "HIP-FIRE VERTICAL SENSITIVITY", "aim_sensitivity_y", .10f, 4.00f, .76f)
         addAimSlider(advancedPanel, "ADS HORIZONTAL SENSITIVITY", "aim_ads_sensitivity_x", .10f, 4.00f, .48f)
         addAimSlider(advancedPanel, "ADS VERTICAL SENSITIVITY", "aim_ads_sensitivity_y", .10f, 4.00f, .42f)
+        advancedPanel.addView(TextView(this).apply {
+            text = "ADS sensitivity is used while holding LT (aim down sights). Presets scale both hip-fire and ADS sensitivity."
+            textSize = 8f; setTextColor(0xff8d9cad.toInt()); setPadding(0, dp(2), 0, dp(6))
+        })
         addAimSlider(advancedPanel, "PRECISION / TRACKING CURVE", "aim_precision_curve", .65f, 1.50f, .98f)
         addAimSlider(advancedPanel, "MICRO-MOVEMENT FILTER", "aim_micro_threshold", .02f, .80f, .18f)
         addAimSlider(advancedPanel, "LEFT STICK DEAD ZONE", "left_stick_deadzone", 0f, .30f, .12f)
