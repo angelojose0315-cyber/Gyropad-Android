@@ -34,6 +34,7 @@ class LayoutEditorActivity : Activity() {
     private lateinit var heightBar: SeekBar
     private lateinit var roundnessBar: SeekBar
     private lateinit var opacityBar: SeekBar
+    private val sliderValueLabels = mutableMapOf<String, TextView>()
     private val controlViews = linkedMapOf<String, View>()
     private val labels = linkedMapOf(
         "AIM" to "AIM", "LEFT_STICK" to "L-STICK",
@@ -219,19 +220,29 @@ class LayoutEditorActivity : Activity() {
         }
         geometrySection.addView(selectedLabel)
         fun geometryBar(parent: LinearLayout, title: String): SeekBar {
-            parent.addView(TextView(this).apply {
-                text = title; textSize = 8f; setTextColor(0xff8d9cad.toInt())
-                setPadding(0, dp(2), 0, 0)
-            })
+            val valueLabel = TextView(this).apply {
+                text = "$title  ·  50"; textSize = 8f
+                setTextColor(0xff8d9cad.toInt()); setPadding(0, dp(2), 0, 0)
+            }
+            sliderValueLabels[title] = valueLabel
+            parent.addView(valueLabel)
             return SeekBar(this).apply { max = 100; progress = 50 }.also { parent.addView(it) }
         }
         widthBar = geometryBar(geometrySection, "WIDTH")
         heightBar = geometryBar(geometrySection, "HEIGHT")
         roundnessBar = geometryBar(styleSection, "BUTTON ROUNDNESS")
-        styleSection.addView(TextView(this).apply {
-            text = "OPACITY"; textSize = 9f; setTextColor(0xff8d9cad.toInt())
-            setPadding(0, dp(4), 0, 0)
-        })
+        val roundnessValueLabel = TextView(this).apply {
+            text = "BUTTON ROUNDNESS  ·  50%"; textSize = 9f
+            setTextColor(0xff8d9cad.toInt()); setPadding(0, dp(4), 0, 0)
+        }
+        sliderValueLabels["BUTTON ROUNDNESS"] = roundnessValueLabel
+        styleSection.addView(roundnessValueLabel)
+        val opacityValueLabel = TextView(this).apply {
+            text = "OPACITY  ·  30%"; textSize = 9f
+            setTextColor(0xff8d9cad.toInt()); setPadding(0, dp(4), 0, 0)
+        }
+        sliderValueLabels["OPACITY"] = opacityValueLabel
+        styleSection.addView(opacityValueLabel)
         opacityBar = SeekBar(this).apply { max = 100; progress = 30 }
         styleSection.addView(opacityBar)
 
@@ -260,11 +271,22 @@ class LayoutEditorActivity : Activity() {
         }
         refreshAimModeLabel()
         advancedPanel.addView(aimModeButton, LinearLayout.LayoutParams(-1, dp(38)).apply { bottomMargin = dp(4) })
-        addAimSlider(advancedPanel, "HORIZONTAL SENSITIVITY", "aim_sensitivity_x", .10f, 3.00f, .86f)
-        addAimSlider(advancedPanel, "VERTICAL SENSITIVITY", "aim_sensitivity_y", .10f, 3.00f, .76f)
-        addAimSlider(advancedPanel, "PRECISION / TRACKING CURVE", "aim_precision_curve", .80f, 1.60f, .98f)
+        addAimSlider(advancedPanel, "HORIZONTAL SENSITIVITY", "aim_sensitivity_x", .10f, 4.00f, .86f)
+        addAimSlider(advancedPanel, "VERTICAL SENSITIVITY", "aim_sensitivity_y", .10f, 4.00f, .76f)
+        addAimSlider(advancedPanel, "PRECISION / TRACKING CURVE", "aim_precision_curve", .65f, 1.50f, .98f)
+        addAimSlider(advancedPanel, "MICRO-MOVEMENT FILTER", "aim_micro_threshold", .02f, .80f, .18f)
         addAimSlider(advancedPanel, "LEFT STICK DEAD ZONE", "left_stick_deadzone", 0f, .30f, .12f)
-        addIntAimSlider(advancedPanel, "AIM RECENTER DELAY (MS)", "aim_recenter_delay_ms", 20, 150, 38)
+        addIntAimSlider(advancedPanel, "AIM RECENTER DELAY (MS)", "aim_recenter_delay_ms", 20, 180, 72)
+        val invertYButton = action("INVERT VERTICAL: OFF", false) { }
+        fun refreshInvertY() {
+            invertYButton.text = if (prefs.getBoolean("aim_invert_y", false)) "INVERT VERTICAL: ON" else "INVERT VERTICAL: OFF"
+        }
+        refreshInvertY()
+        invertYButton.setOnClickListener {
+            prefs.edit().putBoolean("aim_invert_y", !prefs.getBoolean("aim_invert_y", false)).apply()
+            refreshInvertY()
+        }
+        advancedPanel.addView(invertYButton, LinearLayout.LayoutParams(-1, dp(34)).apply { topMargin = dp(4) })
         aimSettingsToggle = action("AIM SETTINGS  ▾", false) { }
         aimSettingsToggle.setOnClickListener {
             val opening = advancedAimPanel.visibility != View.VISIBLE
@@ -323,6 +345,9 @@ class LayoutEditorActivity : Activity() {
         // a half-width, full-height side panel leaves the live preview visible.
         val panelWidth = (screenWidth * .50f).roundToInt()
         root.addView(editorPanel, FrameLayout.LayoutParams(panelWidth, screenHeight, Gravity.START or Gravity.TOP))
+        // Transparent preview layer sits above the panel so SELECT and START remain draggable.
+        preview.setBackgroundColor(Color.TRANSPARENT)
+        preview.bringToFront()
         setContentView(root)
         var panelExpanded = true
         fun setPanelExpanded(expanded: Boolean) {
@@ -378,11 +403,22 @@ class LayoutEditorActivity : Activity() {
         // and can be dragged horizontally or vertically to reposition the panel.
         editorPanel.post { setPanelExpanded(true) }
 
-        widthBar.setOnSeekBarChangeListener(listener { applySelectedGeometry(width = it) })
-        heightBar.setOnSeekBarChangeListener(listener { applySelectedGeometry(height = it) })
+        widthBar.setOnSeekBarChangeListener(listener {
+            sliderValueLabels["WIDTH"]?.text = "WIDTH  ·  $it%"
+            applySelectedGeometry(width = it)
+        })
+        heightBar.setOnSeekBarChangeListener(listener {
+            sliderValueLabels["HEIGHT"]?.text = "HEIGHT  ·  $it%"
+            applySelectedGeometry(height = it)
+        })
         roundnessBar.setOnSeekBarChangeListener(listener { applySelectedRoundness(it) })
         opacityBar.setOnSeekBarChangeListener(listener {
-            if (!suppressSlider) controlViews[selectedKey]?.alpha = (it / 100f).coerceIn(.10f, 1f)
+            if (!suppressSlider) {
+                val opacity = it.coerceIn(1, 100) / 100f
+                controlViews[selectedKey]?.alpha = opacity
+                prefs.edit().putFloat("${selectedKey}_opacity", opacity).apply()
+                sliderValueLabels["OPACITY"]?.text = "OPACITY  ·  ${it.coerceIn(1, 100)}%"
+            }
         })
         snapToGrid = prefs.getBoolean("snap_to_grid", false)
         lockedControls.addAll(prefs.getStringSet("locked_controls", emptySet()) ?: emptySet())
@@ -494,9 +530,12 @@ class LayoutEditorActivity : Activity() {
                     contentDescription = "Drag ${labels[key]} to reposition"
                 }
             }
-            view.alpha = prefs.getFloat("${key}_opacity", .30f).coerceIn(.10f, 1f)
-            val w = max(dp(24), (p.w * previewWidth).roundToInt())
-            val h = max(dp(22), (p.h * previewHeight).roundToInt())
+            view.alpha = prefs.getFloat("${key}_opacity", .30f).coerceIn(.01f, 1f)
+            val rawW = max(dp(24), (p.w * previewWidth).roundToInt())
+            val rawH = max(dp(22), (p.h * previewHeight).roundToInt())
+            val stickSize = min(rawW, rawH)
+            val w = if (key == "LEFT_STICK") stickSize else rawW
+            val h = if (key == "LEFT_STICK") stickSize else rawH
             val lp = FrameLayout.LayoutParams(w, h).apply {
                 leftMargin = (p.x * previewWidth).roundToInt().coerceIn(0, max(0, previewWidth - w))
                 topMargin = (p.y * previewHeight).roundToInt().coerceIn(0, max(0, previewHeight - h))
@@ -525,7 +564,8 @@ class LayoutEditorActivity : Activity() {
                         v.layoutParams = params
                         true
                     }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> true
+                    MotionEvent.ACTION_UP -> { saveLayout(); true }
+                    MotionEvent.ACTION_CANCEL -> { saveLayout(); true }
                     else -> true
                 }
             }
@@ -559,7 +599,11 @@ class LayoutEditorActivity : Activity() {
         widthBar.progress = (((p.w / d.w).coerceIn(.4f, 3.4f) - .4f) / 3f * 100).roundToInt()
         heightBar.progress = (((p.h / d.h).coerceIn(.4f, 3.4f) - .4f) / 3f * 100).roundToInt()
         roundnessBar.progress = prefs.getInt("${key}_roundness", 50).coerceIn(0, 100)
-        opacityBar.progress = (prefs.getFloat("${key}_opacity", .30f) * 100).roundToInt().coerceIn(10, 100)
+        opacityBar.progress = (prefs.getFloat("${key}_opacity", .30f) * 100).roundToInt().coerceIn(1, 100)
+        sliderValueLabels["WIDTH"]?.text = "WIDTH  ·  ${widthBar.progress}%"
+        sliderValueLabels["HEIGHT"]?.text = "HEIGHT  ·  ${heightBar.progress}%"
+        sliderValueLabels["BUTTON ROUNDNESS"]?.text = "BUTTON ROUNDNESS  ·  ${roundnessBar.progress}%"
+        sliderValueLabels["OPACITY"]?.text = "OPACITY  ·  ${opacityBar.progress}%"
         suppressSlider = false
     }
 
@@ -571,6 +615,11 @@ class LayoutEditorActivity : Activity() {
         val params = view.layoutParams as FrameLayout.LayoutParams
         width?.let { params.width = max(dp(24), (d.w * previewWidth * (.4f + it / 100f * 3f)).roundToInt()) }
         height?.let { params.height = max(dp(22), (d.h * previewHeight * (.4f + it / 100f * 3f)).roundToInt()) }
+        if (selectedKey == "LEFT_STICK") {
+            val diameter = max(dp(24), max(params.width, params.height))
+            params.width = diameter
+            params.height = diameter
+        }
         params.leftMargin = params.leftMargin.coerceIn(0, max(0, previewWidth - params.width))
         params.topMargin = params.topMargin.coerceIn(0, max(0, previewHeight - params.height))
         view.layoutParams = params
@@ -579,6 +628,7 @@ class LayoutEditorActivity : Activity() {
     private fun applySelectedRoundness(progress: Int) {
         if (suppressSlider) return
         prefs.edit().putInt("${selectedKey}_roundness", progress.coerceIn(0, 100)).apply()
+        sliderValueLabels["BUTTON ROUNDNESS"]?.text = "BUTTON ROUNDNESS  ·  ${progress.coerceIn(0, 100)}%"
         controlViews[selectedKey]?.let { applyPreviewRoundness(selectedKey, it) }
     }
 
@@ -625,17 +675,28 @@ class LayoutEditorActivity : Activity() {
             edit.putFloat("${key}_y", lp.topMargin.toFloat() / previewHeight.coerceAtLeast(1))
             edit.putFloat("${key}_w", lp.width.toFloat() / previewWidth.coerceAtLeast(1))
             edit.putFloat("${key}_h", lp.height.toFloat() / previewHeight.coerceAtLeast(1))
-            edit.putFloat("${key}_opacity", view.alpha.coerceIn(.10f, 1f))
+            edit.putFloat("${key}_opacity", view.alpha.coerceIn(.01f, 1f))
             edit.putInt("${key}_roundness", prefs.getInt("${key}_roundness", if (key == "LEFT_STICK") 100 else 50))
         }
         check(edit.commit()) { "Android could not save the layout" }
     }
 
     private fun finishAndRestore(saved: Boolean) {
+        if (controlViews.isNotEmpty()) saveLayout()
         val resume = intent.getBooleanExtra(EXTRA_RESUME_OVERLAY, false)
         if (resume) startService(Intent(this, GyropadOverlayService::class.java).setAction(GyropadOverlayService.ACTION_RELOAD_LAYOUT))
         setResult(if (saved) RESULT_OK else RESULT_CANCELED)
         finish()
+    }
+
+    override fun onPause() {
+        if (controlViews.isNotEmpty()) runCatching { saveLayout() }
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        if (controlViews.isNotEmpty()) runCatching { saveLayout() }
+        super.onDestroy()
     }
 
     override fun onBackPressed() {
