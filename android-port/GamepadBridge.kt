@@ -177,6 +177,7 @@ object GamepadBridge {
     private val outputThread = android.os.HandlerThread("TouchpadControllerOutput").apply { start() }
     private val outputHandler = android.os.Handler(outputThread.looper)
     @Volatile private var outputQueued = false
+    private var outputVersion = 0L
     private val outputTask = Runnable {
         val target: IGamepadService?
         val buttons: Int
