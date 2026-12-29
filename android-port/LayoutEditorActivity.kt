@@ -163,6 +163,7 @@ class LayoutEditorActivity : Activity() {
             labels.forEach { (key, label) ->
                 menu.menu.add(0, key.hashCode(), 0, label).setOnMenuItemClickListener {
                     select(key, revealAimSettings = key == "AIM")
+                    controlPicker.text = "CONTROL: $label  ▾"
                     true
                 }
             }
