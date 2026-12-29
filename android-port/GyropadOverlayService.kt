@@ -60,19 +60,19 @@ class GyropadOverlayService : Service() {
     private val aimFrame = object : Runnable {
         override fun run() {
             if (aimPointer < 0) return
-            // Keep the latest finger-velocity command between Android touch samples.
-            // Only neutralize after a genuine pause; this avoids 34ms gaps being
-            // interpreted as repeated stick release/re-engage pulses.
-            if (android.os.SystemClock.uptimeMillis() - aimLastMotionAt > 80L) {
+            // Hold the last measured finger velocity across touch-event gaps.
+            // Once the finger is genuinely idle, smoothly ramp the virtual stick to zero.
+            if (android.os.SystemClock.uptimeMillis() - aimLastMotionAt > 90L) {
                 aimTargetX = 0f
                 aimTargetY = 0f
             }
-            // Low-latency filtering: enough to suppress sensor jitter without
-            // turning continuous tracking into a slow fade.
-            aimOutputX += (aimTargetX - aimOutputX) * .78f
-            aimOutputY += (aimTargetY - aimOutputY) * .78f
-            if (kotlin.math.abs(aimOutputX) < .0035f) aimOutputX = 0f
-            if (kotlin.math.abs(aimOutputY) < .0035f) aimOutputY = 0f
+            // Time-based low-pass filtering keeps irregular Android MotionEvent
+            // delivery from appearing as camera jerks, without a long fixed delay.
+            val frameAlpha = (1f - kotlin.math.exp(-16f / 42f)).coerceIn(.15f, .55f)
+            aimOutputX += (aimTargetX - aimOutputX) * frameAlpha
+            aimOutputY += (aimTargetY - aimOutputY) * frameAlpha
+            if (kotlin.math.abs(aimOutputX) < .0012f) aimOutputX = 0f
+            if (kotlin.math.abs(aimOutputY) < .0012f) aimOutputY = 0f
             GamepadBridge.setRight(aimOutputX, aimOutputY)
             if (aimOutputX != 0f || aimOutputY != 0f || aimTargetX != 0f || aimTargetY != 0f) {
                 inputHandler.postDelayed(this, 16L)
@@ -327,18 +327,18 @@ class GyropadOverlayService : Service() {
                                 aimLastY = y
                                 aimLastTime = e.eventTime
 
-                                // Convert finger travel into a velocity command (dp/second),
-                                // not a one-shot displacement pulse. The Xbox right stick is
-                                // held at this command while fresh movement samples arrive.
+                                // Convert finger travel into a proportional velocity command.
+                                // A larger full-scale denominator reduces the overly-fast
+                                // camera response while a low noise floor retains slow drags.
+                                // Flick boost is deliberately not applied here: it was making
+                                // fast movement spike and slow movement feel inconsistent.
                                 fun shapeAxis(deltaPixels: Float, sensitivity: Float): Float {
                                     val velocityDpPerSecond = (deltaPixels / density) * (1000f / elapsed)
-                                    val raw = velocityDpPerSecond / 650f * sensitivity
+                                    val raw = velocityDpPerSecond / 1500f * sensitivity
                                     val magnitude = kotlin.math.abs(raw)
-                                    if (magnitude < .006f) return 0f
-                                    val precise = magnitude.coerceIn(0f, 1f).pow(curve)
-                                    val flickAmount = ((magnitude - flickThreshold) / .46f).coerceIn(0f, 1f)
-                                    val boost = 1f + (acceleration - 1f) * flickAmount
-                                    return kotlin.math.sign(raw) * (precise * boost).coerceIn(0f, 1f)
+                                    if (magnitude < .0012f) return 0f
+                                    val precise = magnitude.coerceIn(0f, 1f).pow(curve.coerceIn(.90f, 1.20f))
+                                    return kotlin.math.sign(raw) * precise.coerceIn(0f, .72f)
                                 }
                                 aimTargetX = shapeAxis(totalDx, sx)
                                 aimTargetY = shapeAxis(totalDy * invertY, sy)
