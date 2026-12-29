@@ -171,11 +171,43 @@ object GamepadBridge {
     @Synchronized fun setRight(x:Float,y:Float) { rx=safeAxis(x);ry=safeAxis(y);publish() }
     @Synchronized fun setTriggers(left:Float,right:Float) { lt=safeTrigger(left);rt=safeTrigger(right);publish() }
     @Synchronized fun publishNeutral() { clearLocalState();publish() }
-    @Synchronized private fun publish() {
-        try { remote?.sendState(buttonMask,lx,ly,rx,ry,lt,rt) }
-        catch(t:Throwable) {
-            status="Controller input channel failed: ${t.message}"
-            Log.e(TAG,status,t);remote=null;clearLocalState()
+    // Controller IPC must never run on the overlay/UI thread. A synchronous
+    // Binder transaction at 60 Hz can stall MotionEvent delivery and create
+    // the exact stop-start/oversteer behaviour this touchpad is meant to avoid.
+    private val outputThread = android.os.HandlerThread("TouchpadControllerOutput").apply { start() }
+    private val outputHandler = android.os.Handler(outputThread.looper)
+    @Volatile private var outputQueued = false
+    private val outputTask = Runnable {
+        val target: IGamepadService?
+        val buttons: Int
+        val leftX: Float; val leftY: Float
+        val rightX: Float; val rightY: Float
+        val leftTrigger: Float; val rightTrigger: Float
+        synchronized(this) {
+            target = remote
+            buttons = buttonMask
+            leftX = lx; leftY = ly
+            rightX = rx; rightY = ry
+            leftTrigger = lt; rightTrigger = rt
+            outputQueued = false
         }
+        try {
+            target?.sendState(buttons,leftX,leftY,rightX,rightY,leftTrigger,rightTrigger)
+        } catch(t:Throwable) {
+            synchronized(this) {
+                if (remote === target) {
+                    status="Controller input channel failed: ${t.message}"
+                    Log.e(TAG,status,t)
+                    remote=null
+                    clearLocalState()
+                }
+            }
+        }
+    }
+
+    @Synchronized private fun publish() {
+        if (outputQueued) return
+        outputQueued = true
+        outputHandler.post(outputTask)
     }
 }
