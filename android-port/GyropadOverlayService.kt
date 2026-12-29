@@ -343,8 +343,16 @@ class GyropadOverlayService : Service() {
                                     if (speed < 3.0f) return 0f
                                     val raw = (speed / 1100f * sensitivity).coerceIn(0f, 1f)
                                     val curved = raw.pow(curve.coerceIn(.90f, 1.20f))
-                                    val compensated = .18f + curved * .42f
-                                    return kotlin.math.sign(velocityDpPerSecond) * compensated.coerceIn(.18f, .60f)
+                                    // Optional game-side deadzone compensation. OFF keeps the
+                                    // output proportional to sensitivity, avoiding the forced
+                                    // minimum that caused overshooting at low sensitivity.
+                                    val deadzoneCompensation = prefs.getBoolean("aim_right_stick_deadzone_compensation", false)
+                                    val output = if (deadzoneCompensation) {
+                                        (.18f + curved * .42f).coerceIn(0f, .60f)
+                                    } else {
+                                        curved.coerceIn(0f, .60f)
+                                    }
+                                    return kotlin.math.sign(velocityDpPerSecond) * output
                                 }
                                 aimTargetX = shapeAxis(totalDx, sx)
                                 aimTargetY = shapeAxis(totalDy * invertY, sy)
