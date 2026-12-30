@@ -62,13 +62,13 @@ class GyropadOverlayService : Service() {
             if (aimPointer < 0) return
             // Hold the last measured finger velocity across touch-event gaps.
             // Once the finger is genuinely idle, smoothly ramp the virtual stick to zero.
-            if (android.os.SystemClock.uptimeMillis() - aimLastMotionAt > 220L) {
+            if (android.os.SystemClock.uptimeMillis() - aimLastMotionAt > 110L) {
                 aimTargetX = 0f
                 aimTargetY = 0f
             }
             // Time-based low-pass filtering keeps irregular Android MotionEvent
             // delivery from appearing as camera jerks, without a long fixed delay.
-            val frameAlpha = (1f - kotlin.math.exp(-16f / 55f)).coerceIn(.15f, .55f)
+            val frameAlpha = (1f - kotlin.math.exp(-16f / 42f)).coerceIn(.18f, .62f)
             aimOutputX += (aimTargetX - aimOutputX) * frameAlpha
             aimOutputY += (aimTargetY - aimOutputY) * frameAlpha
             if (kotlin.math.abs(aimOutputX) < .0002f) aimOutputX = 0f
@@ -298,9 +298,7 @@ class GyropadOverlayService : Service() {
                                     if (adsActive) .42f else .76f
                                 ).coerceIn(.10f, 4.00f)
                                 val curve = prefs.getFloat("aim_precision_curve", .98f).coerceIn(.80f, 1.60f)
-                                val acceleration = prefs.getFloat("aim_acceleration", 1.45f).coerceIn(1f, 3.5f)
-                                val flickThreshold = prefs.getFloat("aim_flick_threshold", .14f).coerceIn(.05f, .50f)
-                                val invertY = if (prefs.getBoolean("aim_invert_y", false)) -1f else 1f
+                                                                val invertY = if (prefs.getBoolean("aim_invert_y", false)) -1f else 1f
 
                                 // Match the browser reference exactly at event level:
                                 // accumulate every historical sample into one relative
@@ -327,39 +325,33 @@ class GyropadOverlayService : Service() {
                                 aimLastY = y
                                 aimLastTime = e.eventTime
 
-                                // Convert finger travel into a proportional velocity command.
-                                // A larger full-scale denominator reduces the overly-fast
-                                // camera response while a low noise floor retains slow drags.
-                                // Flick boost is deliberately not applied here: it was making
-                                // fast movement spike and slow movement feel inconsistent.
+                                // Convert relative finger motion into a stable virtual-stick
+                                // rate command. Keep the physical noise gate extremely small so
+                                // slow tracking remains responsive, while sensitivity controls
+                                // the velocity needed to reach larger stick deflection.
                                 fun shapeAxis(deltaPixels: Float, sensitivity: Float): Float {
                                     val velocityDpPerSecond = (deltaPixels / density) * (1000f / elapsed)
                                     val speed = kotlin.math.abs(velocityDpPerSecond)
-                                    // Controller games apply their own right-stick deadzone.
-                                    // A tiny analog value can therefore be discarded even
-                                    // though Android delivered the finger movement correctly.
-                                    // Keep a small physical-noise gate, then remap the usable
-                                    // velocity range above the typical game deadzone.
-                                    if (speed < 1.5f) return 0f
-                                    // A gentler velocity-to-stick mapping preserves fine
-                                    // corrections. The old 1100 divisor and 0.60 cap made
-                                    // ordinary finger motion hit high stick values too early.
-                                    val raw = (speed / 1900f * sensitivity).coerceIn(0f, 1f)
-                                    val curved = raw.pow(curve.coerceIn(.90f, 1.20f))
-                                    val deadzoneCompensation = prefs.getBoolean("aim_right_stick_deadzone_compensation", false)
-                                    val compensatedOutput = if (deadzoneCompensation) {
-                                        (.14f + curved * .28f).coerceIn(0f, .42f)
-                                    } else {
-                                        (curved * .42f).coerceIn(0f, .42f)
+                                    if (speed < .25f) return 0f
+
+                                    // Normalize velocity before applying the precision curve.
+                                    // The lower reference speed preserves slow corrections;
+                                    // the output ceiling prevents ordinary drags from instantly
+                                    // driving the virtual Xbox stick near its extremes.
+                                    val normalized = (speed / 850f * sensitivity).coerceIn(0f, 1f)
+                                    val curved = normalized.pow(curve.coerceIn(.85f, 1.25f))
+                                    val maxOutput = .55f
+                                    val rawOutput = curved * maxOutput
+                                    val deadzone = prefs.getFloat("aim_right_stick_deadzone", .02f)
+                                        .coerceIn(0f, .30f) * maxOutput
+                                    val compensation = prefs.getBoolean("aim_right_stick_deadzone_compensation", false)
+                                    val output = when {
+                                        rawOutput <= deadzone -> 0f
+                                        compensation && deadzone < maxOutput ->
+                                            ((rawOutput - deadzone) / (maxOutput - deadzone) * maxOutput)
+                                                .coerceIn(0f, maxOutput)
+                                        else -> rawOutput
                                     }
-                                    // Apply the user-selected right-stick deadzone, then
-                                    // rescale the remaining range so full-scale output is
-                                    // still reachable instead of losing the top of the axis.
-                                    val deadzone = prefs.getFloat("aim_right_stick_deadzone", .08f)
-                                        .coerceIn(0f, .30f)
-                                    val magnitude = compensatedOutput.coerceIn(0f, 1f)
-                                    val output = if (magnitude <= deadzone) 0f
-                                        else ((magnitude - deadzone) / (1f - deadzone)).coerceIn(0f, 1f)
                                     return kotlin.math.sign(velocityDpPerSecond) * output
                                 }
                                 aimTargetX = shapeAxis(totalDx, sx)
