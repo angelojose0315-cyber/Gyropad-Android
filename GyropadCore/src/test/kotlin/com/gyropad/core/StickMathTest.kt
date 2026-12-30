@@ -10,11 +10,25 @@ class StickMathTest {
         assertEquals(0f, x)
         assertEquals(0f, y)
     }
+
     @Test fun stickOutputIsClampedToUnitCircle() {
         val (x, y) = StickMath.normalize(1f, 1f)
         assertTrue(x * x + y * y <= 1.0001f)
     }
-    @Test fun swipeHasNoAccelerationAndClamps() {
+
+    @Test fun velocityMappingIsIndependentOfMotionEventRate() {
+        val a = StickMath.velocityToStick(10f, -5f, 10f, 1f, 1000f)
+        val b = StickMath.velocityToStick(20f, -10f, 20f, 1f, 1000f)
+        assertEquals(a.first, b.first, 0.0001f)
+        assertEquals(a.second, b.second, 0.0001f)
+    }
+
+    @Test fun velocityOutputIsRadiallyClamped() {
+        val (x, y) = StickMath.velocityToStick(100f, 100f, 10f, 1f, 100f)
+        assertTrue(x * x + y * y <= 1.0001f)
+    }
+
+    @Test fun legacySwipeDeltaRemainsLinearAndClamped() {
         val first = StickMath.swipeDelta(20f, -10f, 1f, 100f)
         val second = StickMath.swipeDelta(40f, -20f, 1f, 100f)
         assertEquals(first.first * 2f, second.first)
