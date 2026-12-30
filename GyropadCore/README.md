@@ -1,11 +1,20 @@
 # GyropadCore
 
-Platform-neutral touch-to-gamepad state logic. This source milestone is not yet connected to Android's Shizuku/uinput transport or overlay. The Android app must implement GamepadEventSink using the tested Xbox 360 uinput profile.
+Platform-neutral touch-to-gamepad state logic.
 
-- Left stick: circular dead zone and radial clamp.
-- Right swipe: direct delta-to-axis mapping, no acceleration.
-- Pointer IDs: unrelated fingers cannot move the aim stick.
-- Buttons: held state with explicit press/release.
-- releaseAll(): clears buttons and centers axes; call on ACTION_CANCEL, overlay shutdown and helper disconnect.
+## Aim model
 
-Confirm the exact Linux-to-Android axis mapping with an input test before wiring native transport. GeForce NOW compatibility remains untested.
+The right touch surface is intended to be a **relative, continuous aim pad**, not a visible right-stick knob. The core now converts finger velocity (pixels per second) into a right-stick rate command instead of accumulating every swipe delta until the axis saturates.
+
+- Velocity mapping is linear; there is no acceleration curve.
+- A short exponential filter smooths event-to-event jitter.
+- `tickAim(elapsedMillis)` provides idle decay while the finger remains down. The Android layer must call it from a frame/update loop (roughly 60–120 Hz), because Android does not emit move events for a stationary finger.
+- Releasing the active pointer immediately centers the right stick.
+- Pointer IDs prevent unrelated fingers from steering the camera.
+- Left stick retains circular dead-zone normalization.
+- Buttons retain explicit held/released state.
+- `releaseAll()` clears all controls; call it on ACTION_CANCEL, overlay shutdown, and helper disconnect.
+
+## Transport status
+
+This module is platform-neutral. It does **not** yet create an Xbox-compatible Android input device, connect to iAdb, or send Linux uinput events. The Android app/transport must implement `GamepadEventSink` and verify the exact axis/button mapping against the target device. GeForce NOW compatibility and COD Mobile-like feel remain unverified until tested on-device.
