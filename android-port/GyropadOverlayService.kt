@@ -565,36 +565,17 @@ class GyropadOverlayService : Service() {
     private fun updateAimAppearance() {
         val aim = controls["AIM"] as? FrameLayout ?: return
         val label = aim.getChildAt(0) as? TextView ?: return
-        val rightStick = true
-        if (rightStick) {
-            aim.background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(0x554b6176)
-                setStroke(dp(2), 0xbbd9efff.toInt())
-            }
-            label.text = "R"
-            label.textSize = 14f
-            label.alpha = .42f
-            aimKnob?.background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(0xbbd9efff.toInt())
-                setStroke(dp(2), 0xfff4fbff.toInt())
-            }
-            aimKnob?.visibility = View.VISIBLE
-            aimKnob?.translationX = 0f; aimKnob?.translationY = 0f
-        } else {
-            aim.background = glass(prefs.getInt("AIM_roundness", 50) * .30f, 0x333c4654)
-            label.text = "AIM  •  SWIPE"
-            label.textSize = 12f
-            label.alpha = 1f
-            aimKnob?.background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(0x887edbff.toInt())
-                setStroke(dp(2), 0xccffffff.toInt())
-            }
-            aimKnob?.visibility = View.GONE
-            aimKnob?.translationX = 0f; aimKnob?.translationY = 0f
-        }
+
+        // AIM is a relative touch surface, not a rendered right-stick controller.
+        // Keep the surface rectangular/resizable and never display a stick cap/knob.
+        val roundness = prefs.getInt("AIM_roundness", 24).coerceIn(0, 100)
+        aim.background = glass(roundness * .30f, 0x223c4654)
+        label.text = "AIM TOUCHPAD"
+        label.textSize = 11f
+        label.alpha = .48f
+        aimKnob?.visibility = View.GONE
+        aimKnob?.translationX = 0f
+        aimKnob?.translationY = 0f
     }
 
     // Keep every controller label and directional glyph consistently white.
