@@ -173,6 +173,24 @@ object GamepadBridge {
         }
     }
 
+    private val touchOutputThread = android.os.HandlerThread("TouchpadTouchOutput").apply { start() }
+    private val touchOutputHandler = android.os.Handler(touchOutputThread.looper)
+    @Volatile private var touchOutputFailed = false
+
+    fun queueVirtualTouch(down: Boolean, x: Int, y: Int, width: Int, height: Int) {
+        touchOutputHandler.post {
+            try {
+                val api = remote
+                if (api == null || !api.sendTouch(down, x, y, width, height)) {
+                    touchOutputFailed = true
+                    Log.w(TAG, "Virtual touchscreen event was not accepted")
+                } else touchOutputFailed = false
+            } catch (t: Throwable) {
+                touchOutputFailed = true
+                Log.e(TAG, "Virtual touchscreen output failed", t)
+            }
+        }
+    }
     @Synchronized fun sendVirtualTouch(down: Boolean, x: Int, y: Int, width: Int, height: Int): Boolean {
         return try { remote?.sendTouch(down, x, y, width, height) == true }
         catch (t: Throwable) { Log.e(TAG, "Virtual touchscreen event failed", t); false }
