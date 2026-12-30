@@ -51,6 +51,7 @@ class GyropadOverlayService : Service() {
     private var aimDownY = 0f
     private var aimTouchStartX = 0f
     private var aimTouchStartY = 0f
+    @Volatile private var touchscreenReady = false
     private val inputHandler = Handler(Looper.getMainLooper())
     // Match the reference user.js idle reset: neutralize after a brief pause
     // while held, and immediately when the pointer is released.
@@ -101,8 +102,8 @@ class GyropadOverlayService : Service() {
         if (!Settings.canDrawOverlays(this)) { stopSelf(); return }
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         try {
-            val touchReady = GamepadBridge.startVirtualTouchscreen(screenWidth(), screenHeight())
-            Log.i("TouchpadOverlay", "Virtual touchscreen aim backend ready=$touchReady (${screenWidth()}x${screenHeight()})")
+            touchscreenReady = GamepadBridge.startVirtualTouchscreen(screenWidth(), screenHeight())
+            Log.i("TouchpadOverlay", "Virtual touchscreen aim backend ready=$touchscreenReady (${screenWidth()}x${screenHeight()})")
             buildOverlay()
             Log.i("TouchpadOverlay", "Touch controls started; ${controls.size} controls attached.")
         } catch (t: Throwable) {
@@ -150,7 +151,7 @@ class GyropadOverlayService : Service() {
         aimPointer = -1; stickPointer = -1
         GamepadBridge.queueVirtualTouch(false, 0, 0, screenWidth(), screenHeight())
         GamepadBridge.stopVirtualTouchscreen()
-        GamepadBridge.startVirtualTouchscreen(screenWidth(), screenHeight())
+        touchscreenReady = GamepadBridge.startVirtualTouchscreen(screenWidth(), screenHeight())
         GamepadBridge.publishNeutral()
         // Layout coordinates are already stored as normalized screen fractions.
         // Never save the old WindowManager pixel positions during rotation: those
@@ -279,7 +280,10 @@ class GyropadOverlayService : Service() {
                         aimOutputX = 0f; aimOutputY = 0f
                         aimLastMotionAt = e.eventTime
                         GamepadBridge.setRight(0f, 0f)
-                        if ((prefs.getString("aim_mode", "touchpad") ?: "touchpad") != "right_stick") {
+                        if ((prefs.getString("aim_mode", "touchpad") ?: "touchpad") != "right_stick" && !touchscreenReady) {
+                            touchscreenReady = GamepadBridge.startVirtualTouchscreen(screenWidth(), screenHeight())
+                        }
+                        if ((prefs.getString("aim_mode", "touchpad") ?: "touchpad") != "right_stick" && touchscreenReady) {
                             GamepadBridge.queueVirtualTouch(true, aimLastX.roundToInt(), aimLastY.roundToInt(), screenWidth(), screenHeight())
                         }
                     }
@@ -303,7 +307,7 @@ class GyropadOverlayService : Service() {
                                 aimKnob?.translationX = nx * scale * radius
                                 aimKnob?.translationY = ny * scale * radius
                                 GamepadBridge.setRight(nx * scale, ny * scale)
-                            } else {
+                            } else if (touchscreenReady) {
                                 val adsActive = activeButtonPointers["LT"]?.isNotEmpty() == true
                                 val sx = prefs.getFloat(if (adsActive) "aim_ads_sensitivity_x" else "aim_sensitivity_x", if (adsActive) .48f else .86f).coerceIn(.10f, 4.00f)
                                 val sy = prefs.getFloat(if (adsActive) "aim_ads_sensitivity_y" else "aim_sensitivity_y", if (adsActive) .42f else .76f).coerceIn(.10f, 4.00f)
@@ -322,6 +326,8 @@ class GyropadOverlayService : Service() {
                                 aimLastMotionAt = e.eventTime
                                 aimTargetX = 0f; aimTargetY = 0f
                                 aimOutputX = 0f; aimOutputY = 0f
+                            } else {
+                                Log.w("TouchpadOverlay", "Virtual touchscreen unavailable; aim input skipped until reconnect.")
                             }
                         }
                     }
@@ -331,7 +337,7 @@ class GyropadOverlayService : Service() {
                             inputHandler.removeCallbacks(aimFrame)
                             aimTargetX = 0f; aimTargetY = 0f
                             aimOutputX = 0f; aimOutputY = 0f
-                            if ((prefs.getString("aim_mode", "touchpad") ?: "touchpad") != "right_stick") {
+                            if ((prefs.getString("aim_mode", "touchpad") ?: "touchpad") != "right_stick" && touchscreenReady) {
                                 GamepadBridge.queueVirtualTouch(false, 0, 0, screenWidth(), screenHeight())
                             }
                             GamepadBridge.setRight(0f, 0f)
