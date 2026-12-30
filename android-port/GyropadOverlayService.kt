@@ -65,6 +65,7 @@ class GyropadOverlayService : Service() {
             // The reference touchpad recenters shortly after the finger stops,
             // but never holds a stale right-stick direction while the finger is idle.
             if (android.os.SystemClock.uptimeMillis() - aimLastMotionAt >= 55L) {
+                // A stationary finger must not cause unwanted camera drift.
                 aimTargetX = 0f
                 aimTargetY = 0f
                 aimOutputX = 0f
@@ -72,7 +73,13 @@ class GyropadOverlayService : Service() {
                 GamepadBridge.setRight(0f, 0f)
                 aimKnob?.translationX = 0f
                 aimKnob?.translationY = 0f
+                return
             }
+            // Keep the virtual right-stick state refreshed while the finger is
+            // actively dragging. This avoids one-shot/flick-only behaviour between
+            // MotionEvents and gives cloud-game input a steady continuous signal.
+            GamepadBridge.setRight(aimOutputX, aimOutputY)
+            inputHandler.postDelayed(this, 16L)
         }
     }
     private var stickPointer = -1
@@ -330,7 +337,7 @@ class GyropadOverlayService : Service() {
                             aimOutputY = aimTargetY
                             GamepadBridge.setRight(aimOutputX, aimOutputY)
                             inputHandler.removeCallbacks(aimFrame)
-                            inputHandler.postDelayed(aimFrame, 55L)
+                            inputHandler.postDelayed(aimFrame, 16L)
                             aimKnob?.translationX = aimTargetX * radius
                             aimKnob?.translationY = aimTargetY * radius
                         }
