@@ -306,10 +306,8 @@ class LayoutEditorActivity : Activity() {
             topMargin = dp(5); bottomMargin = dp(4)
         })
         addAimSlider(advancedPanel, "PRECISION / TRACKING CURVE", "aim_precision_curve", .80f, 1.60f, .98f)
-        addAimSlider(advancedPanel, "FLICK ACCELERATION", "aim_acceleration", 1.00f, 3.50f, 1.45f)
-        addAimSlider(advancedPanel, "FLICK THRESHOLD", "aim_flick_threshold", .05f, .50f, .14f)
-        addAimSlider(advancedPanel, "LEFT STICK DEAD ZONE", "left_stick_deadzone", 0f, .30f, .12f)
-        addAimSlider(advancedPanel, "RIGHT STICK DEADZONE LEVEL", "aim_right_stick_deadzone", 0f, .30f, .08f)
+                addAimSlider(advancedPanel, "LEFT STICK DEAD ZONE", "left_stick_deadzone", 0f, .30f, .12f)
+        addAimSlider(advancedPanel, "RIGHT STICK DEADZONE LEVEL", "aim_right_stick_deadzone", 0f, .30f, .02f)
         addIntAimSlider(advancedPanel, "AIM RECENTER DELAY (MS)", "aim_recenter_delay_ms", 20, 180, 55)
         val invertYButton = action("INVERT VERTICAL: OFF", false) { }
         fun refreshInvertY() {
