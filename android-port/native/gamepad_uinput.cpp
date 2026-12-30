@@ -75,3 +75,73 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_gyropad_android_GamepadUserService_nativeDestroy(JNIEnv*, jobject, jint fd) {
     if (fd >= 0) { ioctl(fd, UI_DEV_DESTROY); close(fd); }
 }
+
+// Separate diagnostic virtual touchscreen. This deliberately does not replace
+// the Xbox controller: Android must classify this second uinput device as a
+// direct touchscreen before the overlay can safely route aim through it.
+extern "C" JNIEXPORT jint JNICALL
+Java_com_gyropad_android_GamepadUserService_nativeCreateTouch(JNIEnv*, jobject, jint width, jint height) {
+    if (width <= 0 || height <= 0) return -EINVAL;
+    int fd = open("/dev/uinput", O_WRONLY | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) return -errno;
+    const int evbits[] = {EV_SYN, EV_KEY, EV_ABS};
+    for (int bit : evbits) if (ioctl(fd, UI_SET_EVBIT, bit) < 0) {
+        int error = errno; close(fd); return -error;
+    }
+    if (ioctl(fd, UI_SET_KEYBIT, BTN_TOUCH) < 0 ||
+        ioctl(fd, UI_SET_ABSBIT, ABS_X) < 0 ||
+        ioctl(fd, UI_SET_ABSBIT, ABS_Y) < 0 ||
+        ioctl(fd, UI_SET_ABSBIT, ABS_MT_SLOT) < 0 ||
+        ioctl(fd, UI_SET_ABSBIT, ABS_MT_TRACKING_ID) < 0 ||
+        ioctl(fd, UI_SET_ABSBIT, ABS_MT_POSITION_X) < 0 ||
+        ioctl(fd, UI_SET_ABSBIT, ABS_MT_POSITION_Y) < 0 ||
+        ioctl(fd, UI_SET_ABSBIT, ABS_MT_PRESSURE) < 0 ||
+        ioctl(fd, UI_SET_PROPBIT, INPUT_PROP_DIRECT) < 0) {
+        int error = errno; close(fd); return -error;
+    }
+    uinput_user_dev dev{};
+    std::strncpy(dev.name, "Touchpad Virtual Touchscreen", UINPUT_MAX_NAME_SIZE - 1);
+    dev.id.bustype = BUS_VIRTUAL; dev.id.vendor = 0x1d6b; dev.id.product = 0x0104; dev.id.version = 1;
+    dev.absmin[ABS_X] = 0; dev.absmax[ABS_X] = width - 1;
+    dev.absmin[ABS_Y] = 0; dev.absmax[ABS_Y] = height - 1;
+    dev.absmin[ABS_MT_SLOT] = 0; dev.absmax[ABS_MT_SLOT] = 0;
+    dev.absmin[ABS_MT_TRACKING_ID] = 0; dev.absmax[ABS_MT_TRACKING_ID] = 65535;
+    dev.absmin[ABS_MT_POSITION_X] = 0; dev.absmax[ABS_MT_POSITION_X] = width - 1;
+    dev.absmin[ABS_MT_POSITION_Y] = 0; dev.absmax[ABS_MT_POSITION_Y] = height - 1;
+    dev.absmin[ABS_MT_PRESSURE] = 0; dev.absmax[ABS_MT_PRESSURE] = 255;
+    if (write(fd, &dev, sizeof(dev)) != sizeof(dev) || ioctl(fd, UI_DEV_CREATE) < 0) {
+        int error = errno; close(fd); return -error;
+    }
+    usleep(180000);
+    return fd;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_gyropad_android_GamepadUserService_nativeSendTouch(JNIEnv*, jobject, jint fd,
+        jboolean down, jint x, jint y, jint width, jint height) {
+    if (fd < 0 || width <= 0 || height <= 0) return JNI_FALSE;
+    const int px = std::max(0, std::min(width - 1, x));
+    const int py = std::max(0, std::min(height - 1, y));
+    bool ok = true;
+    ok &= emit(fd, EV_ABS, ABS_MT_SLOT, 0);
+    if (down) {
+        ok &= emit(fd, EV_KEY, BTN_TOUCH, 1);
+        ok &= emit(fd, EV_ABS, ABS_MT_TRACKING_ID, 1);
+        ok &= emit(fd, EV_ABS, ABS_MT_POSITION_X, px);
+        ok &= emit(fd, EV_ABS, ABS_MT_POSITION_Y, py);
+        ok &= emit(fd, EV_ABS, ABS_MT_PRESSURE, 180);
+        ok &= emit(fd, EV_ABS, ABS_X, px);
+        ok &= emit(fd, EV_ABS, ABS_Y, py);
+    } else {
+        ok &= emit(fd, EV_KEY, BTN_TOUCH, 0);
+        ok &= emit(fd, EV_ABS, ABS_MT_TRACKING_ID, -1);
+        ok &= emit(fd, EV_ABS, ABS_MT_PRESSURE, 0);
+    }
+    ok &= emit(fd, EV_SYN, SYN_REPORT, 0);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_gyropad_android_GamepadUserService_nativeDestroyTouch(JNIEnv*, jobject, jint fd) {
+    if (fd >= 0) { ioctl(fd, UI_DEV_DESTROY); close(fd); }
+}
