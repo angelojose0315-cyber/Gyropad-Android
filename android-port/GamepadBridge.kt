@@ -214,7 +214,12 @@ object GamepadBridge {
     // Controller IPC must never run on the overlay/UI thread. A synchronous
     // Binder transaction at 60 Hz can stall MotionEvent delivery and create
     // the exact stop-start/oversteer behaviour this touchpad is meant to avoid.
-    private val outputThread = android.os.HandlerThread("TouchpadControllerOutput").apply { start() }
+    private val outputThread = android.os.HandlerThread("TouchpadControllerOutput").apply {
+        start()
+        // Controller reports are latency-sensitive. Give the dedicated IPC writer
+        // display-thread priority so it is not delayed behind ordinary background work.
+        runCatching { android.os.Process.setThreadPriority(threadId, android.os.Process.THREAD_PRIORITY_DISPLAY) }
+    }
     private val outputHandler = android.os.Handler(outputThread.looper)
     @Volatile private var outputQueued = false
     private var outputVersion = 0L
