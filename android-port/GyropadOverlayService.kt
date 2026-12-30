@@ -59,6 +59,10 @@ class GyropadOverlayService : Service() {
     private var aimOutputX = 0f
     private var aimOutputY = 0f
     private var aimLastMotionAt = 0L
+    // Low-pass filtered finger velocity. This removes touch-sampling spikes without
+    // turning the relative touchpad into a position-based virtual joystick.
+    private var aimFilteredX = 0f
+    private var aimFilteredY = 0f
     private val aimFrame = object : Runnable {
         override fun run() {
             if (aimPointer < 0) return
@@ -273,6 +277,7 @@ class GyropadOverlayService : Service() {
                         aimTargetX = 0f; aimTargetY = 0f
                         aimOutputX = 0f; aimOutputY = 0f
                         aimLastMotionAt = e.eventTime
+                        aimFilteredX = 0f; aimFilteredY = 0f
                         GamepadBridge.setRight(0f, 0f)
                     }
                     MotionEvent.ACTION_MOVE -> {
@@ -301,27 +306,38 @@ class GyropadOverlayService : Service() {
                                 val sampleTime = if (sample < sampleCount) e.getHistoricalEventTime(sample) else e.eventTime
                                 val x = sampleX + lp.x
                                 val y = sampleY + lp.y
-                                val dtMs = (sampleTime - aimLastTime).coerceIn(4L, 50L).toFloat()
+                                // Use the real sample interval (bounded only to reject bad timestamps).
+                                // The old 4 ms floor amplified tiny event-time differences into
+                                // large right-stick spikes on high-rate touch screens.
+                                val dtMs = (sampleTime - aimLastTime).coerceIn(1L, 50L).toFloat()
                                 val frameScale = 16.67f / dtMs
                                 val dx = x - aimLastX
                                 val dy = y - aimLastY
                                 val rawX = dx * frameScale * sx / 50f
                                 val rawY = dy * frameScale * sy * invertY / 50f
 
-                                // Shape the full 2D vector, not each axis separately.
-                                // Keeping its angle intact makes every diagonal direction
-                                // reachable with smooth 360-degree right-stick control.
-                                val rawMagnitude = kotlin.math.sqrt(rawX * rawX + rawY * rawY)
-                                if (rawMagnitude > 0.000001f) {
-                                    val preciseMagnitude = rawMagnitude.coerceAtMost(1f).pow(curve)
-                                    val flickAmount = ((rawMagnitude - flickThreshold) / .46f).coerceIn(0f, 1f)
+                                // Smooth velocity with a short, time-based filter. Filtering the
+                                // vector before shaping preserves direction and diagonals while
+                                // damping sensor/sample jitter. A 22 ms time constant keeps latency low.
+                                val filterAlpha = (dtMs / (22f + dtMs)).coerceIn(0.08f, 0.80f)
+                                aimFilteredX += (rawX - aimFilteredX) * filterAlpha
+                                aimFilteredY += (rawY - aimFilteredY) * filterAlpha
+                                val filteredMagnitude = kotlin.math.sqrt(
+                                    aimFilteredX * aimFilteredX + aimFilteredY * aimFilteredY
+                                )
+
+                                // Shape the full 2D filtered vector, not each axis separately.
+                                // Keeping its angle intact preserves 360-degree diagonal aiming.
+                                if (filteredMagnitude > 0.000001f) {
+                                    val preciseMagnitude = filteredMagnitude.coerceAtMost(1f).pow(curve)
+                                    val flickAmount = ((filteredMagnitude - flickThreshold) / .46f).coerceIn(0f, 1f)
                                     val flickBoost = 1f + (acceleration - 1f) * flickAmount
                                     val shapedMagnitude = (preciseMagnitude * flickBoost).coerceAtMost(1f)
                                     val afterDeadzone = if (shapedMagnitude <= deadzone) 0f
                                         else ((shapedMagnitude - deadzone) / (1f - deadzone)).coerceIn(0f, 1f)
-                                    val outputScale = afterDeadzone / rawMagnitude
-                                    outX = rawX * outputScale
-                                    outY = rawY * outputScale
+                                    val outputScale = afterDeadzone / filteredMagnitude
+                                    outX = aimFilteredX * outputScale
+                                    outY = aimFilteredY * outputScale
                                 } else {
                                     outX = 0f
                                     outY = 0f
@@ -348,6 +364,7 @@ class GyropadOverlayService : Service() {
                             inputHandler.removeCallbacks(aimFrame)
                             aimTargetX = 0f; aimTargetY = 0f
                             aimOutputX = 0f; aimOutputY = 0f
+                            aimFilteredX = 0f; aimFilteredY = 0f
                             GamepadBridge.setRight(0f, 0f)
                             aimKnob?.translationX = 0f
                             aimKnob?.translationY = 0f
