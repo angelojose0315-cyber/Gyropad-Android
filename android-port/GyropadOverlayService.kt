@@ -51,7 +51,6 @@ class GyropadOverlayService : Service() {
     private var aimDownY = 0f
     private var aimTouchStartX = 0f
     private var aimTouchStartY = 0f
-    @Volatile private var touchscreenReady = false
     private val inputHandler = Handler(Looper.getMainLooper())
     // Match the reference user.js idle reset: neutralize after a brief pause
     // while held, and immediately when the pointer is released.
@@ -102,7 +101,6 @@ class GyropadOverlayService : Service() {
         if (!Settings.canDrawOverlays(this)) { stopSelf(); return }
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         try {
-            touchscreenReady = GamepadBridge.startVirtualTouchscreen(screenWidth(), screenHeight())
             Log.i("TouchpadOverlay", "Virtual touchscreen aim backend ready=$touchscreenReady (${screenWidth()}x${screenHeight()})")
             buildOverlay()
             Log.i("TouchpadOverlay", "Touch controls started; ${controls.size} controls attached.")
@@ -149,9 +147,6 @@ class GyropadOverlayService : Service() {
         if (!::wm.isInitialized || controls.isEmpty()) return
         inputHandler.removeCallbacks(aimFrame)
         aimPointer = -1; stickPointer = -1
-        GamepadBridge.queueVirtualTouch(false, 0, 0, screenWidth(), screenHeight())
-        GamepadBridge.stopVirtualTouchscreen()
-        touchscreenReady = GamepadBridge.startVirtualTouchscreen(screenWidth(), screenHeight())
         GamepadBridge.publishNeutral()
         // Layout coordinates are already stored as normalized screen fractions.
         // Never save the old WindowManager pixel positions during rotation: those
@@ -281,54 +276,41 @@ class GyropadOverlayService : Service() {
                         aimLastMotionAt = e.eventTime
                         GamepadBridge.setRight(0f, 0f)
                         if ((prefs.getString("aim_mode", "touchpad") ?: "touchpad") != "right_stick" && !touchscreenReady) {
-                            touchscreenReady = GamepadBridge.startVirtualTouchscreen(screenWidth(), screenHeight())
                         }
                         if ((prefs.getString("aim_mode", "touchpad") ?: "touchpad") != "right_stick" && touchscreenReady) {
-                            GamepadBridge.queueVirtualTouch(true, aimLastX.roundToInt(), aimLastY.roundToInt(), screenWidth(), screenHeight())
                         }
                     }
                     MotionEvent.ACTION_MOVE -> {
                         val i = (0 until e.pointerCount).firstOrNull { e.getPointerId(it) == aimPointer }
                         if (i != null) {
                             val lp = view.layoutParams as WindowManager.LayoutParams
-                            val x = e.getX(i) + (view.layoutParams as WindowManager.LayoutParams).x
-                            val y = e.getY(i) + (view.layoutParams as WindowManager.LayoutParams).y
-                            val density = resources.displayMetrics.density.coerceAtLeast(1f)
-                            val mode = prefs.getString("aim_mode", "touchpad") ?: "touchpad"
-                            if (mode == "right_stick") {
-                                val radius = (min(view.width, view.height) * .42f).coerceAtLeast(dp(24).toFloat())
-                                val nx = ((x - aimDownX) / radius).coerceIn(-1f, 1f)
-                                val ny = ((y - aimDownY) / radius).coerceIn(-1f, 1f)
-                                val magnitude = kotlin.math.sqrt(nx * nx + ny * ny)
-                                val deadzone = prefs.getFloat("aim_right_stick_deadzone", .02f).coerceIn(0f, .30f)
-                                val adjustedMagnitude = if (magnitude <= deadzone) 0f
-                                    else ((magnitude - deadzone) / (1f - deadzone)).coerceIn(0f, 1f)
-                                val scale = if (magnitude > 0f) adjustedMagnitude / magnitude else 0f
-                                aimKnob?.translationX = nx * scale * radius
-                                aimKnob?.translationY = ny * scale * radius
-                                GamepadBridge.setRight(nx * scale, ny * scale)
-                            } else if (touchscreenReady) {
-                                val adsActive = activeButtonPointers["LT"]?.isNotEmpty() == true
-                                val sx = prefs.getFloat(if (adsActive) "aim_ads_sensitivity_x" else "aim_sensitivity_x", if (adsActive) .48f else .86f).coerceIn(.10f, 4.00f)
-                                val sy = prefs.getFloat(if (adsActive) "aim_ads_sensitivity_y" else "aim_sensitivity_y", if (adsActive) .42f else .76f).coerceIn(.10f, 4.00f)
-                                val invertY = if (prefs.getBoolean("aim_invert_y", false)) -1f else 1f
-                                val mappedX = (aimTouchStartX + (x - aimTouchStartX) * sx).roundToInt().coerceIn(0, screenWidth() - 1)
-                                val mappedY = (aimTouchStartY + (y - aimTouchStartY) * sy * invertY).roundToInt().coerceIn(0, screenHeight() - 1)
-                                for (h in 0 until e.historySize) {
-                                    val hx = (e.getHistoricalX(i, h) + lp.x)
-                                    val hy = (e.getHistoricalY(i, h) + lp.y)
-                                    val outX = (aimTouchStartX + (hx - aimTouchStartX) * sx).roundToInt().coerceIn(0, screenWidth() - 1)
-                                    val outY = (aimTouchStartY + (hy - aimTouchStartY) * sy * invertY).roundToInt().coerceIn(0, screenHeight() - 1)
-                                    GamepadBridge.queueVirtualTouch(true, outX, outY, screenWidth(), screenHeight())
-                                }
-                                GamepadBridge.queueVirtualTouch(true, mappedX, mappedY, screenWidth(), screenHeight())
-                                aimLastX = x; aimLastY = y; aimLastTime = e.eventTime
-                                aimLastMotionAt = e.eventTime
-                                aimTargetX = 0f; aimTargetY = 0f
-                                aimOutputX = 0f; aimOutputY = 0f
-                            } else {
-                                Log.w("TouchpadOverlay", "Virtual touchscreen unavailable; aim input skipped until reconnect.")
-                            }
+                            val x = e.getX(i) + lp.x
+                            val y = e.getY(i) + lp.y
+                            val adsActive = activeButtonPointers["LT"]?.isNotEmpty() == true
+                            val sx = prefs.getFloat(if (adsActive) "aim_ads_sensitivity_x" else "aim_sensitivity_x", if (adsActive) .48f else .86f).coerceIn(.10f, 4.00f)
+                            val sy = prefs.getFloat(if (adsActive) "aim_ads_sensitivity_y" else "aim_sensitivity_y", if (adsActive) .42f else .76f).coerceIn(.10f, 4.00f)
+                            val invertY = if (prefs.getBoolean("aim_invert_y", false)) -1f else 1f
+                            val dtMs = (e.eventTime - aimLastTime).coerceIn(1L, 50L).toFloat()
+                            val radius = (min(view.width, view.height) * .42f).coerceAtLeast(dp(24).toFloat())
+                            val dx = x - aimLastX
+                            val dy = y - aimLastY
+                            val frameScale = (16f / dtMs).coerceIn(.35f, 2.5f)
+                            val nx = (dx / radius * sx * frameScale).coerceIn(-1f, 1f)
+                            val ny = (dy / radius * sy * invertY * frameScale).coerceIn(-1f, 1f)
+                            val magnitude = kotlin.math.sqrt(nx * nx + ny * ny)
+                            val deadzone = prefs.getFloat("aim_right_stick_deadzone", .02f).coerceIn(0f, .30f)
+                            val adjustedMagnitude = if (magnitude <= deadzone) 0f else ((magnitude - deadzone) / (1f - deadzone)).coerceIn(0f, 1f)
+                            val scale = if (magnitude > 0f) adjustedMagnitude / magnitude else 0f
+                            aimTargetX = nx * scale
+                            aimTargetY = ny * scale
+                            aimLastX = x; aimLastY = y; aimLastTime = e.eventTime
+                            aimLastMotionAt = e.eventTime
+                            inputHandler.removeCallbacks(aimFrame)
+                            aimOutputX = aimTargetX; aimOutputY = aimTargetY
+                            GamepadBridge.setRight(aimOutputX, aimOutputY)
+                            inputHandler.postDelayed(aimFrame, 16L)
+                            aimKnob?.translationX = aimTargetX * radius
+                            aimKnob?.translationY = aimTargetY * radius
                         }
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_UP -> {
@@ -338,7 +320,6 @@ class GyropadOverlayService : Service() {
                             aimTargetX = 0f; aimTargetY = 0f
                             aimOutputX = 0f; aimOutputY = 0f
                             if ((prefs.getString("aim_mode", "touchpad") ?: "touchpad") != "right_stick" && touchscreenReady) {
-                                GamepadBridge.queueVirtualTouch(false, 0, 0, screenWidth(), screenHeight())
                             }
                             GamepadBridge.setRight(0f, 0f)
                             aimKnob?.translationX = 0f
@@ -557,7 +538,7 @@ class GyropadOverlayService : Service() {
     private fun updateAimAppearance() {
         val aim = controls["AIM"] as? FrameLayout ?: return
         val label = aim.getChildAt(0) as? TextView ?: return
-        val rightStick = (prefs.getString("aim_mode", "touchpad") ?: "touchpad") == "right_stick"
+        val rightStick = true
         if (rightStick) {
             aim.background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
