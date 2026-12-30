@@ -148,7 +148,7 @@ object GamepadBridge {
     }
 
     @Synchronized fun unbind() {
-        try { publishNeutral();remote?.stopDevice() } catch(t:Throwable) { Log.w(TAG,"Stopping virtual pad",t) }
+        try { stopVirtualTouchscreen(); publishNeutral();remote?.stopDevice() } catch(t:Throwable) { Log.w(TAG,"Stopping virtual pad",t) }
         try { args?.let { if(bound) Iadb.unbindUserService(it,connection,true) } } catch(t:Throwable) {
             Log.w(TAG,"iAdb unbind failed",t)
         }
@@ -159,6 +159,28 @@ object GamepadBridge {
         buttonMask=0;lx=0f;ly=0f;rx=0f;ry=0f;lt=0f;rt=0f
     }
 
+    /** Creates a separate Android-classified virtual touchscreen for controlled routing tests. */
+    @Synchronized fun startVirtualTouchscreen(width: Int, height: Int): Boolean {
+        return try {
+            val api = remote ?: run { status = "Connect iAdb before starting the virtual touchscreen."; return false }
+            val ok = api.startTouchDevice(width, height)
+            status = if (ok) "Virtual touchscreen ready (" + width + "x" + height + "); controller remains connected."
+                else "Virtual touchscreen creation failed: " + api.status()
+            ok
+        } catch (t: Throwable) {
+            status = "Virtual touchscreen startup failed: " + t.javaClass.simpleName + ": " + t.message
+            Log.e(TAG, status, t); false
+        }
+    }
+
+    @Synchronized fun sendVirtualTouch(down: Boolean, x: Int, y: Int, width: Int, height: Int): Boolean {
+        return try { remote?.sendTouch(down, x, y, width, height) == true }
+        catch (t: Throwable) { Log.e(TAG, "Virtual touchscreen event failed", t); false }
+    }
+
+    @Synchronized fun stopVirtualTouchscreen() {
+        try { remote?.stopTouchDevice() } catch (t: Throwable) { Log.w(TAG, "Stopping virtual touchscreen", t) }
+    }
     @Synchronized fun setButton(bit:Int,pressed:Boolean) {
         if (bit == LT) lt = if (pressed) 1f else 0f
         else if (bit == RT) rt = if (pressed) 1f else 0f
