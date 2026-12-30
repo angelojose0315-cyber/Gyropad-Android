@@ -62,23 +62,16 @@ class GyropadOverlayService : Service() {
     private val aimFrame = object : Runnable {
         override fun run() {
             if (aimPointer < 0) return
-            // Hold the last measured finger velocity across touch-event gaps.
-            // Once the finger is genuinely idle, smoothly ramp the virtual stick to zero.
-            val recenterDelay = prefs.getInt("aim_recenter_delay_ms", 90).coerceIn(20, 180).toLong()
-            if (android.os.SystemClock.uptimeMillis() - aimLastMotionAt > recenterDelay) {
+            // The reference touchpad recenters shortly after the finger stops,
+            // but never holds a stale right-stick direction while the finger is idle.
+            if (android.os.SystemClock.uptimeMillis() - aimLastMotionAt >= 55L) {
                 aimTargetX = 0f
                 aimTargetY = 0f
-            }
-            // Time-based low-pass filtering keeps irregular Android MotionEvent
-            // delivery from appearing as camera jerks, without a long fixed delay.
-            val frameAlpha = (1f - kotlin.math.exp(-16f / 42f)).coerceIn(.18f, .62f)
-            aimOutputX += (aimTargetX - aimOutputX) * frameAlpha
-            aimOutputY += (aimTargetY - aimOutputY) * frameAlpha
-            if (kotlin.math.abs(aimOutputX) < .0002f) aimOutputX = 0f
-            if (kotlin.math.abs(aimOutputY) < .0002f) aimOutputY = 0f
-            GamepadBridge.setRight(aimOutputX, aimOutputY)
-            if (aimOutputX != 0f || aimOutputY != 0f || aimTargetX != 0f || aimTargetY != 0f) {
-                inputHandler.postDelayed(this, 16L)
+                aimOutputX = 0f
+                aimOutputY = 0f
+                GamepadBridge.setRight(0f, 0f)
+                aimKnob?.translationX = 0f
+                aimKnob?.translationY = 0f
             }
         }
     }
@@ -279,31 +272,65 @@ class GyropadOverlayService : Service() {
                         val i = (0 until e.pointerCount).firstOrNull { e.getPointerId(it) == aimPointer }
                         if (i != null) {
                             val lp = view.layoutParams as WindowManager.LayoutParams
-                            val x = e.getX(i) + lp.x
-                            val y = e.getY(i) + lp.y
                             val adsActive = activeButtonPointers["LT"]?.isNotEmpty() == true
                             val sx = prefs.getFloat(if (adsActive) "aim_ads_sensitivity_x" else "aim_sensitivity_x", if (adsActive) .48f else .86f).coerceIn(.10f, 4.00f)
                             val sy = prefs.getFloat(if (adsActive) "aim_ads_sensitivity_y" else "aim_sensitivity_y", if (adsActive) .42f else .76f).coerceIn(.10f, 4.00f)
                             val invertY = if (prefs.getBoolean("aim_invert_y", false)) -1f else 1f
-                            val dtMs = (e.eventTime - aimLastTime).coerceIn(1L, 50L).toFloat()
-                            val radius = (min(view.width, view.height) * .42f).coerceAtLeast(dp(24).toFloat())
-                            val dx = x - aimLastX
-                            val dy = y - aimLastY
-                            val frameScale = (16f / dtMs).coerceIn(.35f, 2.5f)
-                            val nx = (dx / radius * sx * frameScale).coerceIn(-1f, 1f)
-                            val ny = (dy / radius * sy * invertY * frameScale).coerceIn(-1f, 1f)
-                            val magnitude = kotlin.math.sqrt(nx * nx + ny * ny)
+                            val curve = prefs.getFloat("aim_response_curve", .98f).coerceIn(.65f, 1.60f)
+                            val acceleration = prefs.getFloat("aim_flick_acceleration", 1.45f).coerceIn(1f, 3.50f)
+                            val flickThreshold = prefs.getFloat("aim_flick_threshold", .14f).coerceIn(.05f, .50f)
                             val deadzone = prefs.getFloat("aim_right_stick_deadzone", .02f).coerceIn(0f, .30f)
-                            val adjustedMagnitude = if (magnitude <= deadzone) 0f else ((magnitude - deadzone) / (1f - deadzone)).coerceIn(0f, 1f)
-                            val scale = if (magnitude > 0f) adjustedMagnitude / magnitude else 0f
-                            aimTargetX = nx * scale
-                            aimTargetY = ny * scale
-                            aimLastX = x; aimLastY = y; aimLastTime = e.eventTime
+                            val radius = (min(view.width, view.height) * .42f).coerceAtLeast(dp(24).toFloat())
+
+                            // Consume Android's historical samples as well as the newest
+                            // sample. This preserves fast diagonal and curved finger paths
+                            // instead of collapsing them into one cardinal-looking delta.
+                            var outX = aimOutputX
+                            var outY = aimOutputY
+                            val sampleCount = e.historySize
+                            for (sample in 0..sampleCount) {
+                                val sampleX = if (sample < sampleCount) e.getHistoricalX(i, sample) else e.getX(i)
+                                val sampleY = if (sample < sampleCount) e.getHistoricalY(i, sample) else e.getY(i)
+                                val sampleTime = if (sample < sampleCount) e.getHistoricalEventTime(sample) else e.eventTime
+                                val x = sampleX + lp.x
+                                val y = sampleY + lp.y
+                                val dtMs = (sampleTime - aimLastTime).coerceIn(4L, 50L).toFloat()
+                                val frameScale = 16.67f / dtMs
+                                val dx = x - aimLastX
+                                val dy = y - aimLastY
+                                val rawX = dx * frameScale * sx / 50f
+                                val rawY = dy * frameScale * sy * invertY / 50f
+
+                                // Shape the full 2D vector, not each axis separately.
+                                // Keeping its angle intact makes every diagonal direction
+                                // reachable with smooth 360-degree right-stick control.
+                                val rawMagnitude = kotlin.math.sqrt(rawX * rawX + rawY * rawY)
+                                if (rawMagnitude > 0.000001f) {
+                                    val preciseMagnitude = rawMagnitude.coerceAtMost(1f).pow(curve)
+                                    val flickAmount = ((rawMagnitude - flickThreshold) / .46f).coerceIn(0f, 1f)
+                                    val flickBoost = 1f + (acceleration - 1f) * flickAmount
+                                    val shapedMagnitude = (preciseMagnitude * flickBoost).coerceAtMost(1f)
+                                    val afterDeadzone = if (shapedMagnitude <= deadzone) 0f
+                                        else ((shapedMagnitude - deadzone) / (1f - deadzone)).coerceIn(0f, 1f)
+                                    val outputScale = afterDeadzone / rawMagnitude
+                                    outX = rawX * outputScale
+                                    outY = rawY * outputScale
+                                } else {
+                                    outX = 0f
+                                    outY = 0f
+                                }
+                                aimLastX = x
+                                aimLastY = y
+                                aimLastTime = sampleTime
+                            }
                             aimLastMotionAt = e.eventTime
-                            inputHandler.removeCallbacks(aimFrame)
-                            aimOutputX = aimTargetX; aimOutputY = aimTargetY
+                            aimTargetX = outX.coerceIn(-1f, 1f)
+                            aimTargetY = outY.coerceIn(-1f, 1f)
+                            aimOutputX = aimTargetX
+                            aimOutputY = aimTargetY
                             GamepadBridge.setRight(aimOutputX, aimOutputY)
-                            inputHandler.postDelayed(aimFrame, 16L)
+                            inputHandler.removeCallbacks(aimFrame)
+                            inputHandler.postDelayed(aimFrame, 55L)
                             aimKnob?.translationX = aimTargetX * radius
                             aimKnob?.translationY = aimTargetY * radius
                         }
