@@ -62,7 +62,8 @@ class GyropadOverlayService : Service() {
             if (aimPointer < 0) return
             // Hold the last measured finger velocity across touch-event gaps.
             // Once the finger is genuinely idle, smoothly ramp the virtual stick to zero.
-            if (android.os.SystemClock.uptimeMillis() - aimLastMotionAt > 110L) {
+            val recenterDelay = prefs.getInt("aim_recenter_delay_ms", 90).coerceIn(20, 180).toLong()
+            if (android.os.SystemClock.uptimeMillis() - aimLastMotionAt > recenterDelay) {
                 aimTargetX = 0f
                 aimTargetY = 0f
             }
@@ -282,8 +283,11 @@ class GyropadOverlayService : Service() {
                                 val radius = (min(view.width, view.height) * .42f).coerceAtLeast(dp(24).toFloat())
                                 val nx = ((x - aimDownX) / radius).coerceIn(-1f, 1f)
                                 val ny = ((y - aimDownY) / radius).coerceIn(-1f, 1f)
-                                val magnitude = kotlin.math.sqrt(nx * nx + ny * ny).coerceAtLeast(1f)
-                                val scale = min(1f, 1f / magnitude)
+                                val magnitude = kotlin.math.sqrt(nx * nx + ny * ny)
+                                val deadzone = prefs.getFloat("aim_right_stick_deadzone", .02f).coerceIn(0f, .30f)
+                                val adjustedMagnitude = if (magnitude <= deadzone) 0f
+                                    else ((magnitude - deadzone) / (1f - deadzone)).coerceIn(0f, 1f)
+                                val scale = if (magnitude > 0f) adjustedMagnitude / magnitude else 0f
                                 aimKnob?.translationX = nx * scale * radius
                                 aimKnob?.translationY = ny * scale * radius
                                 GamepadBridge.setRight(nx * scale, ny * scale)
@@ -320,7 +324,7 @@ class GyropadOverlayService : Service() {
                                 }
                                 totalDx += x - aimLastX
                                 totalDy += y - aimLastY
-                                val elapsed = (e.eventTime - aimLastTime).toFloat().coerceIn(1f, 100f)
+                                val elapsed = (e.eventTime - aimLastTime).toFloat().coerceIn(4f, 250f)
                                 aimLastX = x
                                 aimLastY = y
                                 aimLastTime = e.eventTime
